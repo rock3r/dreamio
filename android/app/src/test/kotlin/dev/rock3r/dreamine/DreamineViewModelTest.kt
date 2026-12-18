@@ -1,0 +1,418 @@
+package dev.rock3r.dreamine
+
+import dev.rock3r.dreamine.data.BackendCommand
+import dev.rock3r.dreamine.data.BackendSnapshot
+import dev.rock3r.dreamine.data.DreamineBackend
+import dev.rock3r.dreamine.data.InMemoryConnectionStore
+import dev.rock3r.dreamine.model.BackendConfig
+import dev.rock3r.dreamine.model.BackendMode
+import dev.rock3r.dreamine.model.CleanScope
+import dev.rock3r.dreamine.model.ConnectionState
+import dev.rock3r.dreamine.model.DockSettings
+import dev.rock3r.dreamine.model.FurnitureKind
+import dev.rock3r.dreamine.model.RobotStatus
+import dev.rock3r.dreamine.model.SavedMap
+import dev.rock3r.dreamine.model.StationCommand
+import dev.rock3r.dreamine.model.MapEditTool
+import dev.rock3r.dreamine.model.MapPoint
+import dev.rock3r.dreamine.model.MapRect
+import dev.rock3r.dreamine.model.RobotActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DreamineViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private lateinit var viewModel: DreamineViewModel
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        viewModel = DreamineViewModel()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun initialStateHasSeededMapsAndConsumables() {
+        val state = viewModel.uiState.value
+        assertEquals(2, state.maps.size)
+        assertEquals("Ground floor", state.currentMap.name)
+        assertEquals(7, state.currentMap.rooms.size)
+        assertTrue(state.consumables.isNotEmpty())
+        assertEquals(RobotActivity.Docked, state.robot.activity)
+    }
+
+    @Test
+    fun toggleRoomSelectionUpdatesSelection() {
+        val initial = viewModel.uiState.value.selectedRoomIds
+        viewModel.toggleRoom(1)
+        assertFalse(1 in viewModel.uiState.value.selectedRoomIds)
+        viewModel.toggleRoom(1)
+        assertEquals(initial, viewModel.uiState.value.selectedRoomIds)
+    }
+
+    @Test
+    fun roomScopeWithNoRoomsRefusesToStart() {
+        viewModel.setCleanScope(CleanScope.Rooms)
+        viewModel.toggleRoom(1)
+        viewModel.toggleRoom(3)
+        viewModel.startCleaning()
+        val state = viewModel.uiState.value
+        assertEquals(RobotActivity.Docked, state.robot.activity)
+        assertEquals("Select at least one room first", state.snackbarMessage)
+    }
+
+    @Test
+    fun zoneSelectionSetsScopeAndStartsCleaning() {
+        val rect = MapRect(0.2f, 0.2f, 0.4f, 0.35f)
+        viewModel.setMapEditTool(MapEditTool.Zone)
+        viewModel.setCleanZone(rect)
+        val afterZone = viewModel.uiState.value
+        assertEquals(CleanScope.Zone, afterZone.cleanScope)
+        assertEquals(rect, afterZone.cleanZone)
+        assertEquals(MapEditTool.None, afterZone.mapEditTool)
+        viewModel.startCleaning()
+        assertEquals(RobotActivity.Cleaning, viewModel.uiState.value.robot.activity)
+        viewModel.togglePause()
+        assertEquals(RobotActivity.Paused, viewModel.uiState.value.robot.activity)
+    }
+
+    @Test
+    fun spotSelectionRecordsPoint() {
+        viewModel.setCleanSpot(MapPoint(0.3f, 0.4f))
+        val state = viewModel.uiState.value
+        assertEquals(CleanScope.Spot, state.cleanScope)
+        assertEquals(MapPoint(0.3f, 0.4f), state.cleanSpot)
+    }
+
+    @Test
+    fun addNoGoZoneCanBeUndone() {
+        val before = viewModel.uiState.value.currentMap.noGoZones.size
+        viewModel.addNoGoZone(MapRect(0.1f, 0.1f, 0.2f, 0.2f))
+        assertEquals(before + 1, viewModel.uiState.value.currentMap.noGoZones.size)
+        assertTrue(viewModel.uiState.value.canUndoMapEdit)
+        viewModel.undoMapEdit()
+        assertEquals(before, viewModel.uiState.value.currentMap.noGoZones.size)
+        assertFalse(viewModel.uiState.value.canUndoMapEdit)
+    }
+
+    @Test
+    fun resetConsumableRestoresPercent() {
+        val id = viewModel.uiState.value.consumables.first { it.remainingPercent < 100 }.id
+        viewModel.resetConsumable(id)
+        val item = viewModel.uiState.value.consumables.first { it.id == id }
+        assertEquals(100, item.remainingPercent)
+        assertEquals("Reset just now", item.detail)
+    }
+
+    @Test
+    fun selectUpperFloorClearsTransientZoneAndSpot() {
+        viewModel.setCleanZone(MapRect(0.2f, 0.2f, 0.4f, 0.4f))
+        viewModel.setCleanSpot(MapPoint(0.5f, 0.5f))
+        viewModel.selectMap(2)
+        val state = viewModel.uiState.value
+        assertEquals(2, state.currentMapId)
+        assertNull(state.cleanZone)
+        assertNull(state.cleanSpot)
+    }
+
+    @Test
+    fun mapRenameRejectsBlankAndAppliesTrimmedName() {
+        viewModel.renameMap(1, "   ")
+        assertEquals("Ground floor", viewModel.uiState.value.currentMap.name)
+        viewModel.renameMap(1, "  Garden level  ")
+        assertEquals("Garden level", viewModel.uiState.value.currentMap.name)
+    }
+
+    @Test
+    fun refreshWifiDoesNotCrashAndUpdatesConnectedNetwork() {
+        viewModel.connectWifi("Home Wi-Fi 2.4")
+        assertEquals("2.4 GHz", viewModel.uiState.value.wifi.band)
+        assertEquals("6", viewModel.uiState.value.wifi.channel)
+        viewModel.refreshWifi()
+        val state = viewModel.uiState.value
+        assertTrue(state.wifi.rssiDbm in -54..-44)
+        val connected = state.wifi.savedNetworks.first { it.connected }
+        assertEquals("Home Wi-Fi 2.4", connected.ssid)
+        assertEquals(state.wifi.rssiDbm, connected.rssiDbm)
+    }
+
+    @Test
+    fun mapBackupSnapshotRestoresEditsAndKeepsBackup() {
+        val originalRooms = viewModel.uiState.value.currentMap.rooms.size
+        viewModel.backupCurrentMap()
+        viewModel.renameRoom(1, "Lounge")
+        assertEquals("Lounge", viewModel.uiState.value.currentMap.rooms.first().name)
+        viewModel.restoreLatestBackup()
+        assertEquals(originalRooms, viewModel.uiState.value.currentMap.rooms.size)
+        assertEquals("Living Room", viewModel.uiState.value.currentMap.rooms.first().name)
+        assertEquals(1, viewModel.uiState.value.backups.size)
+        assertTrue(viewModel.uiState.value.canUndoMapEdit)
+    }
+
+    @Test
+    fun addingFloorClearsStaleUndoHistory() {
+        viewModel.addNoGoZone(MapRect(0.1f, 0.1f, 0.2f, 0.2f))
+        assertTrue(viewModel.uiState.value.canUndoMapEdit)
+        viewModel.addMap()
+        assertFalse(viewModel.uiState.value.canUndoMapEdit)
+        assertEquals(3, viewModel.uiState.value.maps.size)
+        // Invalid undo when stack is empty must not delete the new map.
+        viewModel.undoMapEdit()
+        assertEquals(3, viewModel.uiState.value.maps.size)
+    }
+
+    @Test
+    fun toggleRoomForCleaningEntersRoomScope() {
+        viewModel.toggleRoomForCleaning(2)
+        val state = viewModel.uiState.value
+        assertEquals(CleanScope.Rooms, state.cleanScope)
+        assertEquals(setOf(2), state.selectedRoomIds)
+        viewModel.toggleRoomForCleaning(2)
+        assertTrue(viewModel.uiState.value.selectedRoomIds.isEmpty())
+    }
+
+    @Test
+    fun stationActionRequiresDock() {
+        viewModel.startCleaning()
+        viewModel.stationAction("Washing mops")
+        assertEquals("Dock the robot before running a station action", viewModel.uiState.value.snackbarMessage)
+        assertNotNull(viewModel.uiState.value.robot.activity)
+    }
+
+    @Test
+    fun matterRegenerateUpdatesCodeAndPairingToggles() {
+        val start = viewModel.uiState.value.matter.pairingCode
+        viewModel.regenerateMatterCode()
+        val regenerated = viewModel.uiState.value.matter.pairingCode
+        assertNotNull(regenerated)
+        assertTrue(regenerated.matches(Regex("\\d{4}-\\d{3}-\\d{4}")))
+        assertNotEquals(start, regenerated)
+        viewModel.toggleMatterPaired()
+        assertFalse(viewModel.uiState.value.matter.paired)
+    }
+
+    @Test
+    fun schedulesCrudAddsEditsTogglesAndDeletes() {
+        val initial = viewModel.uiState.value.schedules.size
+        viewModel.upsertSchedule(null, " 06:45 ", "Weekdays", "Kitchen · Vacuum")
+        val added = viewModel.uiState.value.schedules.last()
+        assertEquals(initial + 1, viewModel.uiState.value.schedules.size)
+        assertEquals("06:45", added.time)
+        assertEquals("Weekdays", added.days)
+        viewModel.toggleSchedule(added.id)
+        assertFalse(viewModel.uiState.value.schedules.last().enabled)
+        viewModel.upsertSchedule(added.id, "07:00", "Weekends", "Whole home · Mop")
+        assertEquals("07:00", viewModel.uiState.value.schedules.last().time)
+        assertEquals("Whole home · Mop", viewModel.uiState.value.schedules.last().summary)
+        viewModel.deleteSchedule(added.id)
+        assertEquals(initial, viewModel.uiState.value.schedules.size)
+    }
+
+    @Test
+    fun scheduleRejectsBlankFields() {
+        val initial = viewModel.uiState.value.schedules.size
+        viewModel.upsertSchedule(null, "", "Daily", "Vacuum")
+        assertEquals(initial, viewModel.uiState.value.schedules.size)
+        assertEquals("Fill in time, days and what to clean", viewModel.uiState.value.snackbarMessage)
+    }
+
+    @Test
+    fun noMopZoneFurnitureAndRoomOrderAreEditableAndUndoable() {
+        val initialNoMop = viewModel.uiState.value.currentMap.noMopZones.size
+        viewModel.addNoMopZone(MapRect(0.2f, 0.2f, 0.3f, 0.3f))
+        assertEquals(initialNoMop + 1, viewModel.uiState.value.currentMap.noMopZones.size)
+        viewModel.setSelectedFurnitureKind(FurnitureKind.Plant)
+        val initialFurniture = viewModel.uiState.value.currentMap.furniture.size
+        viewModel.addFurnitureAtPoint(MapPoint(0.45f, 0.45f))
+        assertEquals(initialFurniture + 1, viewModel.uiState.value.currentMap.furniture.size)
+        assertEquals(FurnitureKind.Plant, viewModel.uiState.value.currentMap.furniture.last().kind)
+        val beforeOrder = viewModel.uiState.value.currentMap.rooms.sortedBy { it.cleanOrder }.map { it.id }
+        viewModel.moveRoomOrder(beforeOrder[1], moveUp = true)
+        val afterOrder = viewModel.uiState.value.currentMap.rooms.sortedBy { it.cleanOrder }.map { it.id }
+        assertEquals(listOf(beforeOrder[1], beforeOrder[0]), afterOrder.take(2))
+        viewModel.removeFurniture(viewModel.uiState.value.currentMap.furniture.last().id)
+        assertEquals(initialFurniture, viewModel.uiState.value.currentMap.furniture.size)
+    }
+
+    @Test
+    fun accessiblePlaceMapToolCoversEveryTool() {
+        for (tool in MapEditTool.entries.filter { it != MapEditTool.None }) {
+            viewModel.setMapEditTool(tool)
+            viewModel.placeMapToolAtCentre()
+            assertNotNull(viewModel.uiState.value.snackbarMessage)
+            if (tool == MapEditTool.Zone) assertNotNull(viewModel.uiState.value.cleanZone)
+            if (tool == MapEditTool.Spot) assertNotNull(viewModel.uiState.value.cleanSpot)
+        }
+        viewModel.setCleanZone(MapRect(0.1f, 0.1f, 0.2f, 0.2f))
+        viewModel.clearCleanZone()
+        assertNull(viewModel.uiState.value.cleanZone)
+        viewModel.setCleanSpot(MapPoint(0.5f, 0.5f))
+        viewModel.clearCleanSpot()
+        assertNull(viewModel.uiState.value.cleanSpot)
+    }
+
+    @Test
+    fun dockOptionsAndHouseholdControlsUpdateState() {
+        viewModel.setEmptyFrequency("Low frequency")
+        viewModel.setMopWashFrequency("By room")
+        viewModel.setStationMode("Deep")
+        assertEquals("Low frequency", viewModel.uiState.value.dock.emptyFrequency)
+        assertTrue(viewModel.uiState.value.dock.autoEmpty)
+        viewModel.setEmptyFrequency("Off")
+        assertFalse(viewModel.uiState.value.dock.autoEmpty)
+        assertEquals("By room", viewModel.uiState.value.dock.mopWashFrequency)
+        assertEquals("Deep", viewModel.uiState.value.dock.stationMode)
+
+        viewModel.setDnd(true)
+        viewModel.setDndTimes("23:00", "06:30")
+        viewModel.setChildLock(true)
+        viewModel.setVoiceAssistant(true)
+        viewModel.setVolume(150)
+        viewModel.setResumeCleaning(false)
+        viewModel.setCarpetPolicy("Avoidance")
+        val state = viewModel.uiState.value
+        assertTrue(state.dndEnabled)
+        assertEquals("23:00", state.dndStart)
+        assertEquals("06:30", state.dndEnd)
+        assertTrue(state.childLock)
+        assertTrue(state.voiceAssistant)
+        assertEquals(100, state.volume)
+        assertFalse(state.resumeCleaning)
+        assertEquals("Avoidance", state.carpetPolicy)
+    }
+
+    @Test
+    fun stationCommandAndResetAreSentWhenLive() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            assertEquals(ConnectionState.Connected, liveVm.uiState.value.connection)
+            assertFalse(liveVm.uiState.value.demoMode)
+            assertEquals(55, liveVm.uiState.value.robot.batteryPercent)
+            assertEquals("Kitchen", liveVm.uiState.value.currentMap.rooms.last().name)
+            assertFalse(liveVm.uiState.value.matter.available)
+            assertTrue(liveVm.uiState.value.schedules.isEmpty())
+
+            liveVm.setSuction(dev.rock3r.dreamine.model.SuctionLevel.Max)
+            liveVm.stationAction("Wash mops", StationCommand.WashMops)
+            liveVm.resetConsumable(1)
+            liveVm.setDnd(true)
+            liveVm.startCleaning()
+            runCurrent()
+            advanceTimeBy(500)
+            runCurrent()
+            assertTrue(fake.commands.any { it is BackendCommand.SetSuction })
+            assertTrue(fake.commands.any { it is BackendCommand.StationAction && it.command == StationCommand.WashMops })
+            assertTrue(fake.commands.any { it is BackendCommand.ResetConsumable })
+            assertTrue(fake.commands.any { it is BackendCommand.SetSwitch && it.key == "dnd" })
+            assertTrue(fake.commands.filterIsInstance<BackendCommand.StartCleaning>().isNotEmpty())
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+        assertTrue(liveVm.uiState.value.demoMode)
+        assertEquals(ConnectionState.Demo, liveVm.uiState.value.connection)
+    }
+
+    private class FakeBackend : DreamineBackend {
+        val commands = mutableListOf<BackendCommand>()
+
+        override suspend fun testConnection(config: BackendConfig) = Unit
+
+        override suspend fun fetchSnapshot(config: BackendConfig): BackendSnapshot {
+            val map = SavedMap(
+                id = 3,
+                name = "1F",
+                floorName = "Live map #3",
+                rooms = listOf(
+                    dev.rock3r.dreamine.model.Room(1, "Living Room", dev.rock3r.dreamine.model.RoomKind.LivingRoom, listOf(MapPoint(0.1f, 0.1f), MapPoint(0.5f, 0.1f), MapPoint(0.5f, 0.5f), MapPoint(0.1f, 0.5f)), 20f),
+                    dev.rock3r.dreamine.model.Room(2, "Kitchen", dev.rock3r.dreamine.model.RoomKind.Kitchen, listOf(MapPoint(0.6f, 0.1f), MapPoint(0.9f, 0.1f), MapPoint(0.9f, 0.5f), MapPoint(0.6f, 0.5f)), 12f),
+                ),
+                robotPosition = MapPoint(0.3f, 0.3f),
+                dockPosition = MapPoint(0.2f, 0.8f),
+            )
+            return BackendSnapshot(
+                robot = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true),
+                dock = DockSettings(autoDry = true, dryMinutes = 180),
+                consumables = listOf(dev.rock3r.dreamine.model.Consumable(1, "Main brush", 70, "~ 140 h left", dev.rock3r.dreamine.model.ConsumableKind.MainBrush)),
+                schedules = emptyList(),
+                map = map,
+            )
+        }
+
+        override suspend fun execute(config: BackendConfig, command: BackendCommand): Result<String?> {
+            commands.add(command)
+            return Result.success(null)
+        }
+    }
+
+    @Test
+    fun dustBagAt33PercentIsLowAndResetClearsWarning() {
+        val bag = viewModel.uiState.value.consumables.first { it.kind == dev.rock3r.dreamine.model.ConsumableKind.DustBag }
+        assertTrue(bag.isLow)
+        viewModel.resetConsumable(bag.id)
+        val reset = viewModel.uiState.value.consumables.first { it.id == bag.id }
+        assertFalse(reset.isLow)
+        assertEquals(100, reset.remainingPercent)
+    }
+
+    @Test
+    fun liveConnectClearsUnsupportedScopeAndDemoSelection() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        liveVm.setCleanScope(CleanScope.Zone)
+        liveVm.setCleanZone(MapRect(0.1f, 0.1f, 0.2f, 0.2f))
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            val state = liveVm.uiState.value
+            assertEquals(CleanScope.WholeHome, state.cleanScope)
+            assertTrue(state.selectedRoomIds.isEmpty())
+            assertNull(state.cleanZone)
+            assertTrue(state.schedules.isEmpty())
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+        assertTrue(liveVm.uiState.value.demoMode)
+        assertEquals(setOf(1, 3), liveVm.uiState.value.selectedRoomIds)
+    }
+
+    @Test
+    fun authFailureSurfacesAuthFailedStateWithoutCrashing() = runTest(dispatcher) {
+        val failing = object : DreamineBackend {
+            override suspend fun testConnection(config: BackendConfig) { throw dev.rock3r.dreamine.data.BackendAuthException("bad token") }
+            override suspend fun fetchSnapshot(config: BackendConfig) = BackendSnapshot()
+            override suspend fun execute(config: BackendConfig, command: BackendCommand): Result<String?> = Result.success(null)
+        }
+        val vm = DreamineViewModel(failing, InMemoryConnectionStore())
+        vm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "bad"))
+        runCurrent()
+        assertEquals(ConnectionState.AuthFailed, vm.uiState.value.connection)
+        assertTrue(vm.uiState.value.demoMode)
+        assertEquals("Home Assistant rejected the token", vm.uiState.value.snackbarMessage)
+    }
+
+}

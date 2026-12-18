@@ -1,0 +1,34 @@
+# Example MOVA Local options (replace all placeholder values).
+# Camera/video surfaces are intentionally disabled.
+advertise_host: "192.0.2.10"
+bind_host: ""
+integration_host: ""
+tls_cert_file: "/ssl/mova_local/chain.pem"
+tls_key_file: "/ssl/mova_local/key.pem"
+device_id: "000000000"
+device_uid: ""
+device_model: "dreame.vacuum.r2538z"
+device_name: "Robot vacuum"
+mac: "02:00:00:00:00:01"
+device_ip: "192.0.2.20"
+vendor: "dreame"
+region: "eu"
+broker_port: 19973
+api_port: 13267
+upload_http_port: 19980
+web_port: 8099
+integration_api: false
+discovery_set: "all"
+dns: "off"
+
+# No camera / video / photo access.
+hub: false
+hub_gateway: "off"
+camera_pin: ""
+camera_pin_change: false
+camera_pin_remove: false
+obstacle_photos: false
+photo_export: false
+album_export: false
+map_destructive: false
+log_level: "info"

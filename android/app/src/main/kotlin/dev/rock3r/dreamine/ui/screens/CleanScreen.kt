@@ -1,0 +1,572 @@
+package dev.rock3r.dreamine.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DryCleaning
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.rock3r.dreamine.model.CleanOrder
+import dev.rock3r.dreamine.model.CleanScope
+import dev.rock3r.dreamine.model.CleanType
+import dev.rock3r.dreamine.model.DreamineUiState
+import dev.rock3r.dreamine.model.MopHumidity
+import dev.rock3r.dreamine.model.RobotActivity
+import dev.rock3r.dreamine.model.SuctionLevel
+import dev.rock3r.dreamine.model.WaterLevel
+import dev.rock3r.dreamine.ui.components.BannerTone
+import dev.rock3r.dreamine.ui.components.DreamineCard
+import dev.rock3r.dreamine.ui.components.quantityText
+import dev.rock3r.dreamine.ui.components.InfoBanner
+import dev.rock3r.dreamine.ui.components.OptionChips
+import dev.rock3r.dreamine.ui.components.ScreenHeader
+import dev.rock3r.dreamine.ui.components.SectionHeader
+import dev.rock3r.dreamine.ui.components.ToggleRow
+import dev.rock3r.dreamine.ui.components.ValueSliderRow
+
+@Composable
+fun CleanScreen(
+    state: DreamineUiState,
+    onSetType: (CleanType) -> Unit,
+    onSetScope: (CleanScope) -> Unit,
+    onToggleRoom: (Int) -> Unit,
+    onSetSuction: (SuctionLevel) -> Unit,
+    onSetWater: (WaterLevel) -> Unit,
+    onSetHumidity: (MopHumidity) -> Unit,
+    onSetPasses: (Int) -> Unit,
+    onSetCleanGenius: (Boolean) -> Unit,
+    onSetEdge: (Boolean) -> Unit,
+    onSetCarpetBoost: (Boolean) -> Unit,
+    onSetObstacle: (Boolean) -> Unit,
+    onSetOrder: (CleanOrder) -> Unit,
+    schedules: List<dev.rock3r.dreamine.model.ScheduleItem> = emptyList(),
+    onToggleSchedule: (Int) -> Unit = {},
+    onSaveSchedule: (Int?, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDeleteSchedule: (Int) -> Unit = {},
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onOpenMap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val wide = maxWidth >= 760.dp
+        val scroll = rememberScrollState()
+        val left: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ScreenHeader(
+                    title = "Clean",
+                    subtitle = "Choose what, where and how the robot cleans",
+                )
+                CleanTypeCard(state.cleanType, onSetType)
+                ScopeCard(state, onSetScope, onToggleRoom, onOpenMap)
+            }
+        }
+        val right: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (wide) Spacer(Modifier.height(12.dp))
+                SettingsCard(
+                    state,
+                    onSetSuction, onSetWater, onSetHumidity, onSetPasses,
+                    onSetCleanGenius, onSetEdge, onSetCarpetBoost, onSetObstacle, onSetOrder,
+                )
+                SchedulesCard(state.schedules, onToggleSchedule, onSaveSchedule, onDeleteSchedule, live = !state.demoMode)
+            }
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (wide) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        Column(Modifier.weight(1f).verticalScroll(scroll)) {
+                            left(Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(32.dp))
+                        }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            right(Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(32.dp))
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        left(Modifier)
+                        right(Modifier)
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            }
+            SummaryCard(
+                state = state,
+                onStart = onStart,
+                onPause = onPause,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (wide) 16.dp else 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
+    DreamineCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        SectionHeader(title = "Cleaning type", subtitle = "Pick the action for this run")
+        val rows = CleanType.entries.chunked(2)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.selectableGroup()) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { type ->
+                        val isSelected = type == selected
+                        val icon: ImageVector = when (type) {
+                            CleanType.Vacuum -> Icons.Rounded.Air
+                            CleanType.Mop -> Icons.Rounded.WaterDrop
+                            CleanType.VacuumThenMop -> Icons.Rounded.CleaningServices
+                            CleanType.MopAfterSweep -> Icons.Rounded.Layers
+                        }
+                        Surface(
+                            onClick = { onSelect(type) },
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 96.dp).semantics {
+                                contentDescription = "${type.label}: ${type.description}"
+                                role = Role.RadioButton
+                                this.selected = isSelected
+                            },
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(icon, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    Text(type.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    if (isSelected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                Text(type.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScopeCard(
+    state: DreamineUiState,
+    onSetScope: (CleanScope) -> Unit,
+    onToggleRoom: (Int) -> Unit,
+    onOpenMap: () -> Unit,
+) {
+    DreamineCard {
+        SectionHeader(title = "Where to clean", subtitle = "${state.currentMap.name} · ${state.currentMap.floorName}")
+        val scopes = if (state.demoMode) CleanScope.entries else listOf(CleanScope.WholeHome, CleanScope.Rooms)
+        OptionChips(
+            options = scopes,
+            selected = state.cleanScope.takeIf { it in scopes } ?: CleanScope.WholeHome,
+            onSelect = onSetScope,
+            label = { it.label },
+        )
+        if (!state.demoMode) {
+            Spacer(Modifier.height(6.dp))
+            Text("Zone and Spot clean become available with the local broker.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(10.dp))
+        when (state.cleanScope) {
+            CleanScope.WholeHome -> {
+                Text(
+                    "Whole home covers all ${state.currentMap.rooms.size} rooms on ${state.currentMap.name}. Map limits and no-go zones are respected.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            CleanScope.Rooms -> {
+                Text(
+                    "Tap rooms to include them. Selected rooms are highlighted on the map.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.currentMap.rooms.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { room ->
+                                val selected = room.id in state.selectedRoomIds
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onToggleRoom(room.id) },
+                                    label = { Text(room.name) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                    } else null,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            CleanScope.Zone, CleanScope.Spot -> {
+                Surface(
+                    onClick = onOpenMap,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp),
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Map, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (state.cleanScope == CleanScope.Zone) "Pick a zone on the map" else "Pick a spot on the map",
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                            )
+                            Text("Open the interactive map to place the area", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    state: DreamineUiState,
+    onSetSuction: (SuctionLevel) -> Unit,
+    onSetWater: (WaterLevel) -> Unit,
+    onSetHumidity: (MopHumidity) -> Unit,
+    onSetPasses: (Int) -> Unit,
+    onSetCleanGenius: (Boolean) -> Unit,
+    onSetEdge: (Boolean) -> Unit,
+    onSetCarpetBoost: (Boolean) -> Unit,
+    onSetObstacle: (Boolean) -> Unit,
+    onSetOrder: (CleanOrder) -> Unit,
+) {
+    DreamineCard {
+        SectionHeader(title = "Cleaning settings", subtitle = "Suction, water and behavior")
+        ToggleRow(
+            title = "CleanGenius",
+            subtitle = "Adjusts suction and water automatically by floor type",
+            checked = state.cleanGenius,
+            onCheckedChange = onSetCleanGenius,
+        )
+        val usesWater = state.cleanType != CleanType.Vacuum
+        val usesSuction = state.cleanType != CleanType.Mop
+        if (state.cleanGenius) {
+            Spacer(Modifier.height(4.dp))
+            InfoBanner(
+                "Automatic mode: " + listOfNotNull(
+                    "suction ${state.suction.label.lowercase()}".takeIf { usesSuction },
+                    "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater },
+                    "mop ${state.mopHumidity.label.lowercase()}".takeIf { usesWater },
+                ).joinToString(" · "),
+                tone = BannerTone.Success,
+            )
+            Spacer(Modifier.height(6.dp))
+        } else {
+            Spacer(Modifier.height(4.dp))
+            if (usesSuction) {
+                SettingLabel("Suction power")
+                OptionChips(SuctionLevel.entries, state.suction, onSetSuction, { it.label })
+                Spacer(Modifier.height(12.dp))
+            }
+            if (usesWater) {
+                SettingLabel("Water flow")
+                OptionChips(WaterLevel.entries, state.waterLevel, onSetWater, { it.label })
+                Spacer(Modifier.height(12.dp))
+                SettingLabel("Mop humidity")
+                OptionChips(MopHumidity.entries, state.mopHumidity, onSetHumidity, { it.label })
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+        SettingLabel("Clean passes")
+        OptionChips(listOf(1, 2), state.passes, onSetPasses, { if (it == 1) "1 pass" else "2 passes" })
+        Spacer(Modifier.height(12.dp))
+        SettingLabel("Route order")
+        OptionChips(CleanOrder.entries, state.cleanOrder, onSetOrder, { it.label })
+        Spacer(Modifier.height(6.dp))
+        ToggleRow(
+            title = "Edge coverage",
+            subtitle = "Extra pass along walls and skirting boards",
+            checked = state.edgeCoverage,
+            onCheckedChange = onSetEdge,
+        )
+        ToggleRow(
+            title = "Carpet boost",
+            subtitle = "Max suction on detected carpet",
+            checked = state.carpetBoost && state.cleanType != CleanType.Mop,
+            onCheckedChange = onSetCarpetBoost,
+            enabled = state.cleanType != CleanType.Mop,
+        )
+        ToggleRow(
+            title = "Obstacle avoidance",
+            subtitle = "Keep a wider margin around furniture and cables",
+            checked = state.obstacleAvoidance,
+            onCheckedChange = onSetObstacle,
+        )
+    }
+}
+
+@Composable
+private fun SettingLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun SummaryCard(
+    state: DreamineUiState,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val busy = state.robot.activity == RobotActivity.Cleaning || state.robot.activity == RobotActivity.Paused
+    val ready = when (state.cleanScope) {
+        CleanScope.WholeHome -> true
+        CleanScope.Rooms -> state.selectedRoomIds.isNotEmpty()
+        CleanScope.Zone -> state.cleanZone != null
+        CleanScope.Spot -> state.cleanSpot != null
+    }
+    val suctionOrAuto = if (state.cleanType == CleanType.Mop) "mop only" else if (state.cleanGenius) "CleanGenius auto" else "${state.suction.label} suction"
+    val scopeText = when (state.cleanScope) {
+        CleanScope.WholeHome -> "Whole home"
+        CleanScope.Rooms -> quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
+        CleanScope.Zone -> "Custom zone"
+        CleanScope.Spot -> "Spot clean"
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 6.dp,
+        tonalElevation = 2.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${state.cleanType.label} · $scopeText",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                )
+                Text(
+                    "$suctionOrAuto · ${state.passes} pass${if (state.passes == 1) "" else "es"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    maxLines = 2,
+                )
+            }
+            if (busy) {
+                Button(
+                    onClick = onPause,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                ) {
+                    Icon(if (state.robot.activity == RobotActivity.Paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (state.robot.activity == RobotActivity.Paused) "Resume" else "Pause")
+                }
+            } else {
+                Button(
+                    onClick = onStart,
+                    enabled = ready,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (ready) "Start" else "Pick area")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SchedulesCard(
+    schedules: List<dev.rock3r.dreamine.model.ScheduleItem>,
+    onToggle: (Int) -> Unit,
+    onSave: (Int?, String, String, String) -> Unit,
+    onDelete: (Int) -> Unit,
+    live: Boolean = false,
+) {
+    var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showDialog by rememberSaveable { mutableStateOf(false) }
+    var deleteId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var timeDraft by rememberSaveable { mutableStateOf("") }
+    var daysDraft by rememberSaveable { mutableStateOf("") }
+    var summaryDraft by rememberSaveable { mutableStateOf("") }
+
+    fun openEditor(item: dev.rock3r.dreamine.model.ScheduleItem?) {
+        editingId = item?.id
+        timeDraft = item?.time ?: "08:30"
+        daysDraft = item?.days ?: "Daily"
+        summaryDraft = item?.summary ?: "Whole home · Vacuum & mop"
+        showDialog = true
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text(if (editingId == null) "Add schedule" else "Edit schedule") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = timeDraft, onValueChange = { timeDraft = it }, label = { Text("Time (HH:mm)") }, singleLine = true)
+                    OutlinedTextField(value = daysDraft, onValueChange = { daysDraft = it }, label = { Text("Days (Daily, Mon–Fri…)") }, singleLine = true)
+                    OutlinedTextField(value = summaryDraft, onValueChange = { summaryDraft = it }, label = { Text("What to clean") })
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSave(editingId, timeDraft, daysDraft, summaryDraft)
+                        showDialog = false
+                    },
+                    enabled = timeDraft.isNotBlank() && daysDraft.isNotBlank() && summaryDraft.isNotBlank(),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (editingId != null) {
+                        TextButton(
+                            onClick = { deleteId = editingId; showDialog = false },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Delete") }
+                    }
+                    TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+    deleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { deleteId = null },
+            title = { Text("Delete schedule?") },
+            text = { Text("This removes the scheduled cleaning from Dreamine.") },
+            confirmButton = { Button(
+                onClick = { onDelete(id); deleteId = null },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            ) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Cancel") } },
+        )
+    }
+
+    DreamineCard {
+        if (live) {
+            InfoBanner("Live mode: schedules reported by Home Assistant are shown here. Add/edit/toggle changes are stored in the app for now.", tone = BannerTone.Info)
+            Spacer(Modifier.height(10.dp))
+        }
+        SectionHeader(
+            title = "Schedules",
+            subtitle = if (schedules.isEmpty()) "No schedules yet" else "${quantityText(dev.rock3r.dreamine.R.plurals.active_schedules, schedules.count { it.enabled })} · ${schedules.size} total",
+            trailing = {
+                FilledTonalButton(onClick = { openEditor(null) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add")
+                }
+            },
+        )
+        schedules.forEach { item ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(48.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(item.time.take(2), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(item.time.drop(3), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(item.days, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    Text(item.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { openEditor(item) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule ${item.time}") }
+                Spacer(Modifier.width(4.dp))
+                Switch(
+                    checked = item.enabled,
+                    onCheckedChange = { onToggle(item.id) },
+                    modifier = Modifier.semantics { contentDescription = "Toggle schedule ${item.time}" },
+                )
+            }
+        }
+    }
+}
+

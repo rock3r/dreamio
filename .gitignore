@@ -1,0 +1,42 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+captures/
+.cxx/
+
+# Signing and credentials
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.bks
+*.pem
+*.key
+.env
+.env.*
+secrets/
+private/
+artifacts/
+vendor/
+*.token
+
+# Local tools / scratch
+.scratch/
+screenshots/
+*.mp4
+*.log
+
+.kotlin/

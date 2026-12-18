@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Dreamine" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.Dreamine.Splash" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">#FFF7F8FF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">#FF2D5B5A</item>
+        <item name="postSplashScreenTheme">@style/Theme.Dreamine</item>
+    </style>
+</resources>

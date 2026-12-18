@@ -1,0 +1,202 @@
+package dev.rock3r.dreamine.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.DryCleaning
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.rock3r.dreamine.model.ConnectionState
+import dev.rock3r.dreamine.model.DreamineUiState
+import dev.rock3r.dreamine.ui.components.DreamineCard
+import dev.rock3r.dreamine.ui.components.quantityText
+import dev.rock3r.dreamine.ui.components.InfoBanner
+import dev.rock3r.dreamine.ui.components.ScreenHeader
+import dev.rock3r.dreamine.ui.components.SectionHeader
+import dev.rock3r.dreamine.ui.components.StatusPill
+
+enum class DetailTarget { Dock, Consumables, Ota, Wifi, Matter, FindRobot, History, Preferences, DeviceInfo }
+
+private data class DeviceHubItem(
+    val target: DetailTarget,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+)
+
+@Composable
+fun DeviceScreen(
+    state: DreamineUiState,
+    onOpenDetail: (DetailTarget) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedTarget: DetailTarget? = null,
+) {
+    val lowCount = state.consumables.count { it.isLow }
+    val items = listOf(
+        DeviceHubItem(DetailTarget.Dock, "Dock & station", "${state.dock.waterTemperatureC} °C wash · ${if (state.dock.autoDry) "${state.dock.dryMinutes} min dry" else "dry off"}", Icons.Rounded.Settings),
+        DeviceHubItem(DetailTarget.Consumables, "Consumables", if (lowCount == 0) "All parts healthy" else quantityText(dev.rock3r.dreamine.R.plurals.parts_need_attention, lowCount), Icons.Rounded.Build),
+        DeviceHubItem(DetailTarget.Ota, "Firmware & OTA", if (state.ota.hasUpdate) "Update ${state.ota.latestVersion} available" else "Up to date · ${state.ota.currentVersion}", Icons.Rounded.Refresh),
+        DeviceHubItem(DetailTarget.Wifi, "Wi-Fi management", if (state.demoMode) "${state.wifi.connectedSsid} · ${state.wifi.rssiDbm} dBm" else "Not exposed by Home Assistant", Icons.Rounded.Wifi),
+        DeviceHubItem(DetailTarget.Matter, "Matter integration", when { !state.matter.available -> if (state.demoMode) "Unavailable in local bridge" else "Not exposed by Home Assistant backend"; state.matter.paired -> "Paired · ${state.matter.version}"; else -> "Not paired" }, Icons.Rounded.Sensors),
+        DeviceHubItem(DetailTarget.FindRobot, "Find robot", if (state.findRobotActive) "Locator active" else "Ring and flash the robot", Icons.AutoMirrored.Rounded.VolumeUp),
+        DeviceHubItem(DetailTarget.History, "Cleaning history", if (state.history.isEmpty()) "No completed runs yet" else "${quantityText(dev.rock3r.dreamine.R.plurals.recent_runs, state.history.size)} · ${state.history.first().mode}", Icons.Rounded.History),
+        DeviceHubItem(DetailTarget.Preferences, "Robot preferences", "DND, child lock, voice, volume and carpet policy", Icons.Rounded.Tune),
+        DeviceHubItem(DetailTarget.DeviceInfo, "Device info & connection", if (state.demoMode) "Demo · tap to connect Home Assistant live" else "Live · ${state.deviceInfo.connectionLabel}", Icons.Rounded.Info),
+    )
+
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val wide = maxWidth >= 760.dp
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = if (wide) 28.dp else 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ScreenHeader(
+                title = "Device",
+                subtitle = "Dock, care, firmware, Wi-Fi and connection",
+                actions = {
+                    Box(modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onOpenDetail(DetailTarget.DeviceInfo) }) {
+                        StatusPill(
+                            when (state.connection) {
+                                ConnectionState.Demo -> "Demo · Connect"
+                                ConnectionState.Connected -> "Live HA"
+                                ConnectionState.Connecting -> "Connecting"
+                                ConnectionState.Reconnecting -> "Reconnecting"
+                                ConnectionState.AuthFailed -> "Auth failed"
+                                is ConnectionState.Error -> "Offline"
+                            },
+                            leadingDot = true,
+                        )
+                    }
+                },
+            )
+            if (!state.demoMode && state.connection != ConnectionState.Connected) {
+                InfoBanner("Home Assistant connection is not ready. Open Device info & connection to retry.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Warn)
+            }
+            DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), modifier = Modifier.size(58.dp)) {
+                        BoxWithIcon(Icons.Rounded.CleaningServices)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(state.deviceInfo.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(
+                            "${state.deviceInfo.model} · ${state.deviceInfo.firmware}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                        )
+                        val dockedWithCycle = (state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Docked || state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Charging) && state.robot.stationBusyLabel != null
+                        Text(
+                            "Battery ${state.robot.batteryPercent}% · ${if (dockedWithCycle) "station active" else state.robot.activity.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                        )
+                    }
+                }
+            }
+            SectionHeader(title = "Set up & manage", subtitle = "Dock, care, firmware, controls and connection")
+            if (wide) {
+                items.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { item ->
+                            DeviceTile(item, onClick = { onOpenDetail(item.target) }, selected = item.target == selectedTarget, modifier = Modifier.weight(1f))
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items.forEach { item -> DeviceTile(item, onClick = { onOpenDetail(item.target) }, selected = item.target == selectedTarget, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
+            DreamineCard {
+                SectionHeader(title = "Connection", subtitle = state.deviceInfo.connectionLabel)
+                Text(
+                    if (state.demoMode) "Demo data · local broker not active" else "Home Assistant · ${state.backendConfig.baseUrl}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Camera and video are not included.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(96.dp))
+        }
+    }
+}
+
+@Composable
+private fun BoxWithIcon(icon: ImageVector) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+    }
+}
+
+@Composable
+private fun DeviceTile(item: DeviceHubItem, onClick: () -> Unit, selected: Boolean = false, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier,
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.surface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(48.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(item.icon, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(24.dp))
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
