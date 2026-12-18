@@ -109,8 +109,13 @@ fun DeviceScreen(
                     }
                 },
             )
-            if (!state.demoMode && state.connection != ConnectionState.Connected) {
-                InfoBanner("Home Assistant connection is not ready. Open Device info & connection to retry.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Warn)
+            if (state.connection == ConnectionState.Reconnecting || state.connection == ConnectionState.AuthFailed || state.connection is ConnectionState.Error) {
+                val msg = when (state.connection) {
+                    ConnectionState.Reconnecting -> "Reconnecting to Home Assistant · showing last known robot state."
+                    ConnectionState.AuthFailed -> "Home Assistant rejected the token · showing ${if (state.demoMode) "demo data" else "last known state"}. Tap Demo to fix."
+                    else -> "Can't reach Home Assistant · showing ${if (state.demoMode) "demo data" else "last known state"}. Tap the status pill to retry."
+                }
+                InfoBanner(msg, tone = dev.rock3r.dreamine.ui.components.BannerTone.Warn)
             }
             DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

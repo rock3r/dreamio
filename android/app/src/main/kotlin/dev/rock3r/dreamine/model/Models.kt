@@ -119,7 +119,10 @@ data class RobotStatus(
     val lastCleanLabel: String = "Today, 09:12 · 78 m² · 41 min",
     val nextScheduleLabel: String = "Tomorrow, 08:30 · Whole home",
     val faultMessage: String? = null,
-)
+) {
+    val dockCycleActive: Boolean
+        get() = stationBusyLabel != null && (activity == RobotActivity.Docked || activity == RobotActivity.Charging)
+}
 
 @Immutable
 data class DockSettings(
@@ -170,9 +173,10 @@ data class OtaState(
     val currentVersion: String = "1.0.0",
     val latestVersion: String = "1.0.0",
     val hasUpdate: Boolean = false,
+    val hasChecked: Boolean = false,
     val checking: Boolean = false,
-    val lastCheckedLabel: String = "Not checked yet",
-    val changelog: String = "Bug fixes and experience improvements",
+    val lastCheckedLabel: String = "Never",
+    val changelog: String = "Run a check to load release notes",
     val firmwareType: String = "PLATFORM",
     val cachedImageVersion: String? = null,
     val sidecarStatus: String = "Watcher ready · no newer firmware cached",
@@ -278,7 +282,7 @@ data class DreamineUiState(
     val robot: RobotStatus = RobotStatus(),
     val maps: List<SavedMap> = emptyList(),
     val currentMapId: Int = 1,
-    val selectedRoomIds: Set<Int> = setOf(1, 3),
+    val selectedRoomIds: Set<Int> = emptySet(),
     val cleanType: CleanType = CleanType.VacuumThenMop,
     val cleanScope: CleanScope = CleanScope.WholeHome,
     val suction: SuctionLevel = SuctionLevel.Strong,
@@ -323,6 +327,19 @@ data class DreamineUiState(
     val currentMap: SavedMap get() = maps.firstOrNull { it.id == currentMapId } ?: maps.firstOrNull() ?: DemoData.groundFloor
     val selectedRooms: List<Room> get() = currentMap.rooms.filter { it.id in selectedRoomIds }
     val isLive: Boolean get() = !demoMode
+
+    /** Action label always names the target so the user can predict what will launch. */
+    val cleanActionLabel: String
+        get() = when (cleanScope) {
+            CleanScope.WholeHome -> "Clean whole home"
+            CleanScope.Rooms -> when {
+                selectedRoomIds.isEmpty() -> "Select rooms"
+                selectedRoomIds.size == 1 -> "Clean 1 room"
+                else -> "Clean ${selectedRoomIds.size} rooms"
+            }
+            CleanScope.Zone -> "Clean zone"
+            CleanScope.Spot -> "Clean spot"
+        }
 }
 
 @Immutable

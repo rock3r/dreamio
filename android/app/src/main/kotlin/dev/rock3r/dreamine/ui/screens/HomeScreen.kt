@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
@@ -102,7 +103,8 @@ fun HomeScreen(
     onOpenClean: () -> Unit,
     onOpenDetail: (DetailTarget) -> Unit,
     onToggleFind: () -> Unit,
-    onCheckOta: () -> Unit,
+    onStopStation: () -> Unit = {},
+    onRetryConnection: () -> Unit = {},
     onOpenConnection: () -> Unit = { onOpenDetail(DetailTarget.DeviceInfo) },
     modifier: Modifier = Modifier,
 ) {
@@ -116,36 +118,26 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 HomeHeader(state, onOpenConnection)
-                if (!state.demoMode && state.connection != ConnectionState.Connected && state.connection != ConnectionState.Connecting) {
-                    val text = when (state.connection) {
-                        ConnectionState.Reconnecting -> "Reconnecting to Home Assistant — showing last known robot state."
-                        ConnectionState.AuthFailed -> "Home Assistant rejected the token. Tap the status pill to update it."
-                        is ConnectionState.Error -> "Home Assistant offline: ${state.connection.message}. Tap the status pill to retry."
-                        else -> "Connecting to Home Assistant…"
-                    }
-                    InfoBanner(text, tone = BannerTone.Warn)
-                }
+                ConnectionStatusBanner(state, onRetryConnection, onOpenConnection)
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            RobotHeroCard(state, onStart, onPause, onDock)
+                            RobotHeroCard(state, onStart, onPause, onDock, onStopStation)
                             QuickScopeCard(state, onSelectScope, onOpenClean)
                             DockCard(state, onOpenDetail)
                         }
                         Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             MapCard(state, onOpenMap)
                             ConsumablesCard(state, onOpenDetail)
-                            OtaCard(state, onCheckOta, onOpenDetail)
                             QuickActionsCard(state, onOpenDetail, onToggleFind)
                         }
                     }
                 } else {
-                    RobotHeroCard(state, onStart, onPause, onDock)
+                    RobotHeroCard(state, onStart, onPause, onDock, onStopStation)
                     MapCard(state, onOpenMap)
                     QuickScopeCard(state, onSelectScope, onOpenClean)
                     ConsumablesCard(state, onOpenDetail)
                     DockCard(state, onOpenDetail)
-                    OtaCard(state, onCheckOta, onOpenDetail)
                     QuickActionsCard(state, onOpenDetail, onToggleFind)
                 }
                 Spacer(Modifier.height(86.dp))
@@ -157,15 +149,19 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
-    val connectionLabel = when {
-        state.demoMode -> "Demo · Connect"
-        state.connection == ConnectionState.Connected -> "Live HA"
-        state.connection == ConnectionState.Connecting -> "Connecting…"
-        state.connection == ConnectionState.Reconnecting -> "Reconnecting"
-        state.connection == ConnectionState.AuthFailed -> "Auth failed"
-        else -> "Offline"
+    val connectionLabel = when (state.connection) {
+        ConnectionState.Connecting -> "Connecting…"
+        ConnectionState.Reconnecting -> "Reconnecting"
+        ConnectionState.AuthFailed -> "Auth failed"
+        is ConnectionState.Error -> "Offline · Connect"
+        ConnectionState.Connected -> if (state.demoMode) "Demo · Connected" else "Live HA"
+        ConnectionState.Demo -> if (state.demoMode) "Demo · Connect" else "Connect"
     }
-    val backend = if (state.demoMode) "Demo mode" else state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
+    val backend = if (state.demoMode && state.connection == ConnectionState.Demo) {
+        "Demo mode · simulated controls"
+    } else {
+        state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -187,17 +183,17 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
         Box(modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onOpenConnection)) {
             StatusPill(
                 text = connectionLabel,
-                containerColor = when {
-                    state.demoMode -> MaterialTheme.colorScheme.tertiaryContainer
-                    state.connection == ConnectionState.Connected -> MaterialTheme.colorScheme.primaryContainer
-                    state.connection == ConnectionState.AuthFailed || state.connection is ConnectionState.Error -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.secondaryContainer
+                containerColor = when (state.connection) {
+                    ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.errorContainer
+                    ConnectionState.Connected -> MaterialTheme.colorScheme.primaryContainer
+                    ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.secondaryContainer
+                    ConnectionState.Demo -> MaterialTheme.colorScheme.tertiaryContainer
                 },
-                contentColor = when {
-                    state.demoMode -> MaterialTheme.colorScheme.onTertiaryContainer
-                    state.connection == ConnectionState.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
-                    state.connection == ConnectionState.AuthFailed || state.connection is ConnectionState.Error -> MaterialTheme.colorScheme.onErrorContainer
-                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                contentColor = when (state.connection) {
+                    ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.onErrorContainer
+                    ConnectionState.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
+                    ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.onSecondaryContainer
+                    ConnectionState.Demo -> MaterialTheme.colorScheme.onTertiaryContainer
                 },
                 leadingDot = true,
             )
@@ -206,15 +202,45 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
 }
 
 @Composable
-private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: () -> Unit, onDock: () -> Unit) {
+private fun ConnectionStatusBanner(state: DreamineUiState, onRetry: () -> Unit, onOpenConnection: () -> Unit) {
+    val message = when (state.connection) {
+        ConnectionState.Reconnecting -> "Can't reach Home Assistant · showing last known robot state."
+        ConnectionState.AuthFailed -> "Home Assistant rejected the token · showing ${if (state.demoMode) "demo data" else "last known state"}."
+        is ConnectionState.Error -> "Can't reach Home Assistant · showing ${if (state.demoMode) "demo data" else "last known state"}."
+        else -> return
+    }
+    val actionLabel = if (state.connection == ConnectionState.AuthFailed) "Update token" else "Retry"
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = {
+                if (state.connection == ConnectionState.AuthFailed) onOpenConnection() else onRetry()
+            }) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: () -> Unit, onDock: () -> Unit, onStopStation: () -> Unit) {
     val robot = state.robot
     val scheme = MaterialTheme.colorScheme
     val isBusy = robot.activity == RobotActivity.Cleaning || robot.activity == RobotActivity.Paused
     val isError = robot.activity == RobotActivity.Error
     val isOnDock = robot.activity == RobotActivity.Docked || robot.activity == RobotActivity.Charging
+    val dockCycle = robot.dockCycleActive
     val headline = when {
         isError -> "Needs attention"
-        isOnDock && robot.stationBusyLabel != null -> "Station active"
+        dockCycle -> "Dock cycle active"
         else -> robot.activity.label
     }
     DreamineCard(
@@ -231,14 +257,17 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    robot.name,
+                    if (dockCycle) robot.stationBusyLabel?.substringBefore(" · ") ?: "Dock cycle active" else robot.name,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = scheme.onPrimaryContainer,
                 )
                 Text(
-                    if (isBusy) "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
-                    else robot.stationBusyLabel ?: robot.faultMessage ?: "Dock idle · ready",
+                    when {
+                        isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
+                        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before starting a clean"
+                        else -> robot.faultMessage ?: "Dock idle · ready"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
                 )
@@ -291,6 +320,16 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                     Spacer(Modifier.width(6.dp))
                     Text("Dock")
                 }
+            } else if (dockCycle) {
+                Button(
+                    onClick = onStopStation,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer),
+                ) {
+                    Icon(Icons.Rounded.StopCircle, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Stop dock cycle")
+                }
             } else {
                 Button(
                     onClick = onStart,
@@ -300,7 +339,7 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (robot.activity == RobotActivity.Returning) "Returning…" else "Start cleaning")
+                    Text(if (robot.activity == RobotActivity.Returning) "Returning…" else state.cleanActionLabel)
                 }
                 if (!isOnDock && robot.activity != RobotActivity.Returning) {
                     FilledTonalButton(onClick = onDock, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)) {
@@ -542,32 +581,12 @@ private fun QuickActionsCard(
     onToggleFind: () -> Unit,
 ) {
     DreamineCard {
-        SectionHeader(title = "Quick actions", subtitle = "Dock-side tools")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionTile(
-                title = if (state.findRobotActive) "Stop locator" else "Find robot",
-                subtitle = if (state.findRobotActive) "Robot is ringing and flashing" else "Ring and flash the robot",
-                onClick = onToggleFind,
-                leading = { Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            )
-            ActionTile(
-                title = "Wi-Fi management",
-                subtitle = if (state.demoMode) "${state.wifi.connectedSsid} · ${state.wifi.rssiDbm} dBm" else "Not exposed by Home Assistant",
-                onClick = { onOpenDetail(DetailTarget.Wifi) },
-                leading = { Icon(Icons.Rounded.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            )
-            ActionTile(
-                title = "Matter",
-                subtitle = when { !state.matter.available -> "Unavailable in local bridge"; state.matter.paired -> "Paired · ${state.matter.bridgeName}"; else -> "Ready to pair" },
-                onClick = { onOpenDetail(DetailTarget.Matter) },
-                leading = { Icon(Icons.Rounded.Sensors, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            )
-            ActionTile(
-                title = "Device info",
-                subtitle = "${state.deviceInfo.model} · ${state.deviceInfo.firmware}",
-                onClick = { onOpenDetail(DetailTarget.DeviceInfo) },
-                leading = { Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            )
-        }
+        SectionHeader(title = "Quick action", subtitle = "Dock-side tools")
+        ActionTile(
+            title = if (state.findRobotActive) "Stop locator" else "Find robot",
+            subtitle = if (state.findRobotActive) "Robot is ringing and flashing" else "Ring and flash the robot",
+            onClick = onToggleFind,
+            leading = { Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        )
     }
 }

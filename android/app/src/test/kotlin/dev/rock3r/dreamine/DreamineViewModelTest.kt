@@ -64,8 +64,9 @@ class DreamineViewModelTest {
     @Test
     fun toggleRoomSelectionUpdatesSelection() {
         val initial = viewModel.uiState.value.selectedRoomIds
+        assertTrue(initial.isEmpty())
         viewModel.toggleRoom(1)
-        assertFalse(1 in viewModel.uiState.value.selectedRoomIds)
+        assertTrue(1 in viewModel.uiState.value.selectedRoomIds)
         viewModel.toggleRoom(1)
         assertEquals(initial, viewModel.uiState.value.selectedRoomIds)
     }
@@ -73,8 +74,6 @@ class DreamineViewModelTest {
     @Test
     fun roomScopeWithNoRoomsRefusesToStart() {
         viewModel.setCleanScope(CleanScope.Rooms)
-        viewModel.toggleRoom(1)
-        viewModel.toggleRoom(3)
         viewModel.startCleaning()
         val state = viewModel.uiState.value
         assertEquals(RobotActivity.Docked, state.robot.activity)
@@ -83,6 +82,7 @@ class DreamineViewModelTest {
 
     @Test
     fun zoneSelectionSetsScopeAndStartsCleaning() {
+        viewModel.stopStationCycle()
         val rect = MapRect(0.2f, 0.2f, 0.4f, 0.35f)
         viewModel.setMapEditTool(MapEditTool.Zone)
         viewModel.setCleanZone(rect)
@@ -193,6 +193,7 @@ class DreamineViewModelTest {
 
     @Test
     fun stationActionRequiresDock() {
+        viewModel.stopStationCycle()
         viewModel.startCleaning()
         viewModel.stationAction("Washing mops")
         assertEquals("Dock the robot before running a station action", viewModel.uiState.value.snackbarMessage)
@@ -317,6 +318,7 @@ class DreamineViewModelTest {
 
             liveVm.setSuction(dev.rock3r.dreamine.model.SuctionLevel.Max)
             liveVm.stationAction("Wash mops", StationCommand.WashMops)
+            liveVm.stopStationCycle()
             liveVm.resetConsumable(1)
             liveVm.setDnd(true)
             liveVm.startCleaning()
@@ -354,7 +356,7 @@ class DreamineViewModelTest {
                 dockPosition = MapPoint(0.2f, 0.8f),
             )
             return BackendSnapshot(
-                robot = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true),
+                robot = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true, stationBusyLabel = null),
                 dock = DockSettings(autoDry = true, dryMinutes = 180),
                 consumables = listOf(dev.rock3r.dreamine.model.Consumable(1, "Main brush", 70, "~ 140 h left", dev.rock3r.dreamine.model.ConsumableKind.MainBrush)),
                 schedules = emptyList(),
@@ -397,7 +399,7 @@ class DreamineViewModelTest {
             runCurrent()
         }
         assertTrue(liveVm.uiState.value.demoMode)
-        assertEquals(setOf(1, 3), liveVm.uiState.value.selectedRoomIds)
+        assertTrue(liveVm.uiState.value.selectedRoomIds.isEmpty())
     }
 
     @Test
@@ -412,7 +414,49 @@ class DreamineViewModelTest {
         runCurrent()
         assertEquals(ConnectionState.AuthFailed, vm.uiState.value.connection)
         assertTrue(vm.uiState.value.demoMode)
-        assertEquals("Home Assistant rejected the token", vm.uiState.value.snackbarMessage)
+        assertNull(vm.uiState.value.snackbarMessage)
+    }
+
+    @Test
+    fun dockCycleBlocksCleaningUntilStopped() {
+        viewModel.setCleanScope(CleanScope.WholeHome)
+        assertTrue(viewModel.uiState.value.robot.dockCycleActive)
+        viewModel.startCleaning()
+        assertEquals(RobotActivity.Docked, viewModel.uiState.value.robot.activity)
+        assertEquals("Stop the dock cycle before starting a clean", viewModel.uiState.value.snackbarMessage)
+        assertTrue(viewModel.uiState.value.cleanActionLabel.startsWith("Clean"))
+        viewModel.stopStationCycle()
+        assertFalse(viewModel.uiState.value.robot.dockCycleActive)
+        viewModel.startCleaning()
+        assertEquals(RobotActivity.Cleaning, viewModel.uiState.value.robot.activity)
+    }
+
+    @Test
+    fun cleanActionLabelNamesTheActiveScope() {
+        assertEquals("Clean whole home", viewModel.uiState.value.cleanActionLabel)
+        viewModel.setCleanScope(CleanScope.Rooms)
+        assertEquals("Select rooms", viewModel.uiState.value.cleanActionLabel)
+        viewModel.toggleRoom(1)
+        viewModel.toggleRoom(3)
+        assertEquals("Clean 2 rooms", viewModel.uiState.value.cleanActionLabel)
+        viewModel.toggleRoomForCleaning(1)
+        viewModel.toggleRoomForCleaning(3)
+        assertEquals(CleanScope.Rooms, viewModel.uiState.value.cleanScope)
+        assertEquals("Select rooms", viewModel.uiState.value.cleanActionLabel)
+        viewModel.setCleanScope(CleanScope.Zone)
+        assertEquals("Clean zone", viewModel.uiState.value.cleanActionLabel)
+        viewModel.setCleanScope(CleanScope.Spot)
+        assertEquals("Clean spot", viewModel.uiState.value.cleanActionLabel)
+    }
+
+    @Test
+    fun otaCheckMarksStateChecked() = runTest(dispatcher) {
+        assertFalse(viewModel.uiState.value.ota.hasChecked)
+        viewModel.checkOta()
+        advanceTimeBy(1200)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.ota.hasChecked)
+        assertEquals("Just now", viewModel.uiState.value.ota.lastCheckedLabel)
     }
 
 }

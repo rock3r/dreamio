@@ -175,10 +175,10 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
         }
         DreamineCard {
             SectionHeader(title = "Tank & supplies", subtitle = "Live status reported by the dock")
-            InfoRow("Clean water tank", state.dock.cleanWaterTank)
-            InfoRow("Dirty water tank", state.dock.dirtyWaterTank)
-            InfoRow("Dust bag", state.dock.dustBag)
-            InfoRow("Detergent", state.dock.detergent)
+            InfoRow("Clean water tank", supplyStatus(state.dock.cleanWaterTank))
+            InfoRow("Dirty water tank", supplyStatus(state.dock.dirtyWaterTank))
+            InfoRow("Dust bag", supplyStatus(state.dock.dustBag))
+            InfoRow("Detergent", supplyStatus(state.dock.detergent))
             Spacer(Modifier.height(4.dp))
             Text(
                 "Tank and bag presence comes from the robot. Fill levels require a local broker connection.",
@@ -261,6 +261,7 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
     var pendingResetAll by rememberSaveable { mutableStateOf(false) }
     val pendingReset = pendingResetId?.let { id -> state.consumables.firstOrNull { it.id == id } }
     DetailScaffold("Consumables", "Remaining life and resets", onBack, showBack) {
+        val sortedConsumables = state.consumables.sortedBy { it.remainingPercent }
         val low = state.consumables.count { it.isLow }
         DreamineCard(containerColor = if (low > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,11 +274,10 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                     Text(if (low > 0) quantityText(dev.rock3r.dreamine.R.plurals.parts_need_attention, low) else "All parts healthy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = if (low > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(if (state.demoMode) "Resets are recorded locally on the robot" else "Resets are sent to Home Assistant", style = MaterialTheme.typography.bodySmall, color = (if (low > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer).copy(alpha = 0.8f))
                 }
-                FilledTonalButton(onClick = { pendingResetAll = true }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Reset all") }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            state.consumables.forEach { item ->
+            sortedConsumables.forEach { item ->
                 DreamineCard(contentPadding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         val color = when {
@@ -309,6 +309,10 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                     }
                 }
             }
+            TextButton(
+                onClick = { pendingResetAll = true },
+                modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp),
+            ) { Text("Reset all consumables") }
         }
     }
     if (pendingResetAll) {
@@ -349,7 +353,15 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
                 Column(Modifier.weight(1f)) {
                     Text("Installed firmware", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                     Text(state.ota.currentVersion, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (state.ota.hasUpdate) "Update ${state.ota.latestVersion} is available" else "Up to date · latest ${state.ota.latestVersion}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f))
+                    Text(
+                        when {
+                            !state.ota.hasChecked -> "Not checked yet · last check ${state.ota.lastCheckedLabel}"
+                            state.ota.hasUpdate -> "Update ${state.ota.latestVersion} is available"
+                            else -> "Up to date · checked ${state.ota.lastCheckedLabel}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
+                    )
                 }
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), modifier = Modifier.size(54.dp)) {
                     Box(contentAlignment = Alignment.Center) {
@@ -370,14 +382,14 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.ota.checking) "Checking local sidecar…" else "Check for firmware updates")
+                Text(if (state.ota.checking) "Checking firmware metadata…" else "Check for firmware updates")
             }
         }
         DreamineCard {
             SectionHeader(title = "Release notes", subtitle = "${state.ota.firmwareType} · ${state.ota.currentVersion}")
-            Text(state.ota.changelog, style = MaterialTheme.typography.bodyMedium)
+            Text(if (state.ota.hasChecked) state.ota.changelog else "Run a check to load firmware metadata and release notes.", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(10.dp))
-            SettingsRow("Last checked", state.ota.lastCheckedLabel)
+            SettingsRow("Last checked", if (state.ota.hasChecked) state.ota.lastCheckedLabel else "Never")
             SettingsRow("Firmware channel", state.ota.firmwareType)
             SettingsRow("Local image cache", state.ota.cachedImageVersion ?: "No newer image cached")
         }
@@ -463,6 +475,15 @@ fun WifiScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                 SignalLegend("Fair", MaterialTheme.colorScheme.tertiary)
                 SignalLegend("Weak", MaterialTheme.colorScheme.error)
             }
+            Spacer(Modifier.height(6.dp))
+            val strong = wifi.signalSamples.count { it.strength > 0.8f }
+            val fair = wifi.signalSamples.count { it.strength > 0.55f && it.strength <= 0.8f }
+            val weak = wifi.signalSamples.count { it.strength <= 0.55f }
+            Text(
+                "Measured rooms: $strong strong · $fair fair · $weak weak signal. Unmeasured rooms are unknown.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         DreamineCard {
             SectionHeader(title = "Saved networks", subtitle = "Switch the robot to a known network")
@@ -1019,3 +1040,6 @@ private fun SettingLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
 }
+
+private fun supplyStatus(value: String): String =
+    if (value.equals("Installed", ignoreCase = true)) "Detected · level unknown" else value

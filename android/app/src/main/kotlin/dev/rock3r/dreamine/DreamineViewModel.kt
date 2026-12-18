@@ -127,10 +127,9 @@ class DreamineViewModel(
             } catch (e: Exception) {
                 val state = when (e) {
                     is BackendAuthException -> ConnectionState.AuthFailed
-                    else -> ConnectionState.Error(e.message ?: "Connection failed")
+                    else -> ConnectionState.Error("Can't reach Home Assistant. Check the URL and try again.")
                 }
                 _uiState.update { it.copy(connection = state) }
-                message(if (e is BackendAuthException) "Home Assistant rejected the token" else "Connection failed: ${e.message ?: "network error"}")
             }
         }
     }
@@ -152,7 +151,7 @@ class DreamineViewModel(
                 schedules = DemoData.schedules,
                 history = DemoData.history,
                 mapImage = null,
-                selectedRoomIds = setOf(1, 3),
+                selectedRoomIds = emptySet(),
                 cleanZone = null,
                 cleanSpot = null,
                 mapEditTool = MapEditTool.None,
@@ -288,6 +287,10 @@ class DreamineViewModel(
         }
         if (current.cleanScope == CleanScope.Spot && current.cleanSpot == null) {
             message("Tap a spot on the map first")
+            return
+        }
+        if (current.robot.dockCycleActive) {
+            message("Stop the dock cycle before starting a clean")
             return
         }
         if (!current.demoMode && (current.cleanScope == CleanScope.Zone || current.cleanScope == CleanScope.Spot)) {
@@ -957,6 +960,7 @@ class DreamineViewModel(
                 state.copy(
                     ota = state.ota.copy(
                         checking = false,
+                        hasChecked = true,
                         lastCheckedLabel = "Just now",
                         latestVersion = state.ota.currentVersion,
                         hasUpdate = false,

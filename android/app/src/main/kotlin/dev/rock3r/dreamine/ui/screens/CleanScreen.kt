@@ -395,18 +395,12 @@ private fun SummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val busy = state.robot.activity == RobotActivity.Cleaning || state.robot.activity == RobotActivity.Paused
-    val ready = when (state.cleanScope) {
+    val dockCycle = state.robot.dockCycleActive
+    val ready = !dockCycle && when (state.cleanScope) {
         CleanScope.WholeHome -> true
         CleanScope.Rooms -> state.selectedRoomIds.isNotEmpty()
         CleanScope.Zone -> state.cleanZone != null
         CleanScope.Spot -> state.cleanSpot != null
-    }
-    val suctionOrAuto = if (state.cleanType == CleanType.Mop) "mop only" else if (state.cleanGenius) "CleanGenius auto" else "${state.suction.label} suction"
-    val scopeText = when (state.cleanScope) {
-        CleanScope.WholeHome -> "Whole home"
-        CleanScope.Rooms -> quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
-        CleanScope.Zone -> "Custom zone"
-        CleanScope.Spot -> "Spot clean"
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -423,13 +417,13 @@ private fun SummaryCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${state.cleanType.label} · $scopeText",
+                    state.cleanActionLabel,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
                 Text(
-                    "$suctionOrAuto · ${state.passes} pass${if (state.passes == 1) "" else "es"}",
+                    if (dockCycle) "Dock cycle running · stop it on Home or Dock before cleaning" else state.cleanType.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                     maxLines = 2,
@@ -454,7 +448,13 @@ private fun SummaryCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (ready) "Start" else "Pick area")
+                    Text(
+                        when {
+                            dockCycle -> "Dock busy"
+                            !ready -> "Select target"
+                            else -> state.cleanActionLabel
+                        },
+                    )
                 }
             }
         }

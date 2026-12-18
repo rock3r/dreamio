@@ -198,7 +198,8 @@ private fun DreamineShell(state: DreamineUiState, viewModel: DreamineViewModel) 
                             onOpenClean = { navigator.selectTopLevel(TopLevelDestination.Clean) },
                             onOpenDetail = { navigator.openDetail(it) },
                             onToggleFind = viewModel::toggleFindRobot,
-                            onCheckOta = viewModel::checkOta,
+                            onStopStation = viewModel::stopStationCycle,
+                            onRetryConnection = { viewModel.connectBackend(state.backendConfig) },
                             onOpenConnection = { navigator.openDetail(DetailTarget.DeviceInfo) },
                         )
                     }

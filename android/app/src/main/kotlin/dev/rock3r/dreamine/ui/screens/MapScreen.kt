@@ -103,7 +103,7 @@ fun MapScreen(
                 )
                 DreamineMapCanvas(
                     map = map,
-                    selectedRoomIds = state.selectedRoomIds,
+                    selectedRoomIds = if (state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Rooms) state.selectedRoomIds else emptySet(),
                     editTool = state.mapEditTool,
                     findRobotActive = state.findRobotActive,
                     cleanZone = state.cleanZone,
@@ -383,7 +383,7 @@ private fun MapControls(
         DreamineCard {
             SectionHeader(
                 title = "Rooms",
-                subtitle = if (state.selectedRoomIds.isEmpty()) "Tap rooms on the map or pick below" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size),
+                subtitle = if (state.cleanScope != dev.rock3r.dreamine.model.CleanScope.Rooms) "Switch scope to Rooms and tap rooms" else if (state.selectedRoomIds.isEmpty()) "Tap rooms on the map or pick below" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size),
                 trailing = {
                     if (state.selectedRoomIds.isNotEmpty()) {
                         TextButton(onClick = onOpenClean) { Text("Clean setup") }
@@ -391,7 +391,7 @@ private fun MapControls(
                 },
             )
             state.currentMap.rooms.forEachIndexed { index, room ->
-                val selected = room.id in state.selectedRoomIds
+                val selected = state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Rooms && room.id in state.selectedRoomIds
                 val swatch = listOf(
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.secondary,
@@ -506,7 +506,8 @@ private fun MapControls(
 
 @Composable
 private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
-    val ready = when (state.cleanScope) {
+    val dockCycle = state.robot.dockCycleActive
+    val ready = !dockCycle && when (state.cleanScope) {
         dev.rock3r.dreamine.model.CleanScope.WholeHome -> true
         dev.rock3r.dreamine.model.CleanScope.Rooms -> state.selectedRoomIds.isNotEmpty()
         dev.rock3r.dreamine.model.CleanScope.Zone -> state.cleanZone != null
@@ -522,7 +523,7 @@ private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Clean from map", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (dockCycle) "Dock cycle active" else "Clean from map", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("${state.cleanType.label} · $detail", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f))
                 }
                 val cleaning = state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Cleaning
@@ -532,7 +533,18 @@ private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
                     onClick = { if (paused) viewModel.togglePause() else viewModel.startCleaning() },
                     enabled = (ready && !cleaning && !returning) || paused,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) { Text(if (cleaning) "Cleaning" else if (paused) "Resume" else if (returning) "Returning" else "Start") }
+                ) {
+                    Text(
+                        when {
+                            cleaning -> "Cleaning"
+                            paused -> "Resume"
+                            returning -> "Returning"
+                            dockCycle -> "Dock busy"
+                            !ready -> "Select target"
+                            else -> state.cleanActionLabel
+                        },
+                    )
+                }
             }
             if (state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Zone && state.cleanZone != null) {
                 TextButton(onClick = viewModel::clearCleanZone, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Clear zone") }

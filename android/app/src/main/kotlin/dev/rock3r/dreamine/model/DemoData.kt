@@ -73,7 +73,7 @@ object DemoData {
         Consumable(1, "Main brush", 78, "~ 156 h left", ConsumableKind.MainBrush),
         Consumable(2, "Side brush", 64, "~ 128 h left", ConsumableKind.SideBrush),
         Consumable(3, "Filter", 42, "~ 84 h left", ConsumableKind.Filter),
-        Consumable(4, "Sensors", 88, "~ 176 h left", ConsumableKind.Sensor),
+        Consumable(4, "Sensors", 88, "Wipe sensors · inspect regularly", ConsumableKind.Sensor),
         Consumable(5, "Mop pads", 57, "~ 114 h left", ConsumableKind.MopPad),
         Consumable(6, "Dust bag", 33, "33% remaining · replace soon", ConsumableKind.DustBag),
         Consumable(7, "Detergent", 71, "~ 213 washes left", ConsumableKind.Detergent),
