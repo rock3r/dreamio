@@ -1,5 +1,9 @@
 package dev.rock3r.dreamine.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -65,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -97,6 +102,7 @@ import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.MapEditTool
 import dev.rock3r.dreamine.model.WifiInfo
 import dev.rock3r.dreamine.model.WifiSample
+import dev.rock3r.dreamine.theme.DreamineTheme
 import dev.rock3r.dreamine.ui.components.BannerTone
 import dev.rock3r.dreamine.ui.components.DreamineCard
 import dev.rock3r.dreamine.ui.components.quantityText
@@ -347,6 +353,7 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
 
 @Composable
 fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -> Unit, showBack: Boolean = true) {
+    val motion = DreamineTheme.motion
     DetailScaffold("Firmware & OTA", "Local metadata watcher and update cache", onBack, showBack) {
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -365,10 +372,16 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
                 }
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), modifier = Modifier.size(54.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (state.ota.checking) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
-                        } else {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                        AnimatedContent(
+                            targetState = state.ota.checking,
+                            transitionSpec = { motion.contentSwap() },
+                            label = "otaCheckIcon",
+                        ) { checking ->
+                            if (checking) {
+                                CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
+                            } else {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                            }
                         }
                     }
                 }
@@ -684,8 +697,18 @@ fun MatterScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: (
 
 @Composable
 fun FindRobotScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -> Unit, showBack: Boolean = true) {
+    val activeCardColor by animateColorAsState(
+        if (state.findRobotActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        DreamineTheme.motion.colour(),
+        label = "findRobotCard",
+    )
+    val iconScale by animateFloatAsState(
+        if (state.findRobotActive) 1.14f else 1f,
+        DreamineTheme.motion.fastSpatial(),
+        label = "findRobotIcon",
+    )
     DetailScaffold("Find robot", "Locate the vacuum by sound and light", onBack, showBack) {
-        DreamineCard(containerColor = if (state.findRobotActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+        DreamineCard(containerColor = activeCardColor) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Surface(shape = CircleShape, color = if (state.findRobotActive) MaterialTheme.colorScheme.surface.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(82.dp)) {
                     Box(contentAlignment = Alignment.Center) {

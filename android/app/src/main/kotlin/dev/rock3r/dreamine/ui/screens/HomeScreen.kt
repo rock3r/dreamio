@@ -1,5 +1,6 @@
 package dev.rock3r.dreamine.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -252,6 +253,7 @@ private fun ConnectionStatusBanner(state: DreamineUiState, onRetry: () -> Unit, 
 private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: () -> Unit, onDock: () -> Unit, onStopStation: () -> Unit) {
     val robot = state.robot
     val scheme = MaterialTheme.colorScheme
+    val motion = DreamineTheme.motion
     val isBusy = robot.activity == RobotActivity.Cleaning || robot.activity == RobotActivity.Paused
     val isError = robot.activity == RobotActivity.Error
     val isOnDock = robot.activity == RobotActivity.Docked || robot.activity == RobotActivity.Charging
@@ -261,25 +263,38 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
         dockCycle -> "Dock cycle active"
         else -> robot.activity.label
     }
+    val heroTitle = if (dockCycle) robot.stationBusyLabel?.substringBefore(" · ") ?: "Dock cycle active" else robot.name
     DreamineCard(
         containerColor = scheme.primaryContainer,
         contentPadding = PaddingValues(20.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
-                StatusPill(
-                    text = headline,
-                    containerColor = if (isError) scheme.errorContainer else scheme.surface.copy(alpha = 0.62f),
-                    contentColor = if (isError) scheme.onErrorContainer else scheme.onPrimaryContainer,
-                    leadingDot = true,
-                )
+                AnimatedContent(
+                    targetState = headline,
+                    transitionSpec = { motion.contentSwap() },
+                    label = "heroHeadline",
+                ) { pillText ->
+                    StatusPill(
+                        text = pillText,
+                        containerColor = if (isError) scheme.errorContainer else scheme.surface.copy(alpha = 0.62f),
+                        contentColor = if (isError) scheme.onErrorContainer else scheme.onPrimaryContainer,
+                        leadingDot = true,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    if (dockCycle) robot.stationBusyLabel?.substringBefore(" · ") ?: "Dock cycle active" else robot.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onPrimaryContainer,
-                )
+                AnimatedContent(
+                    targetState = heroTitle,
+                    transitionSpec = { motion.contentSwap() },
+                    label = "heroTitle",
+                ) { title ->
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onPrimaryContainer,
+                    )
+                }
                 Text(
                     when {
                         isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"

@@ -18,6 +18,10 @@ Unlisted motion → `DreamineTheme.motion.containerSpatial()` for movement and `
 | Map / list-detail pane enter and exit | Navigation 3 `ListDetailSceneStrategy` on wide windows; panes animate with navigation tokens | DECIDED |
 | Snackbar and inline status messages | fade on `fade()` + slide from bottom on `containerSpatial()` (no raw tween) | DECIDED |
 | Robot progress, battery, signal, consumption bars | `dataSpatial()` (no expressive overshoot on data) | DECIDED |
+| Robot pose on the map (live updates) | `dataSpatial()` interpolation of x/y/heading; no bounce, snaps under reduced motion | DECIDED |
+| Status pill colour and label swaps | `colour()` for container/content, `contentSwap()` for label text | DECIDED |
+| In-place state/content swaps (hero status/title, CleanGenius auto/manual, OTA check state) | `contentSwap()` = fade + 1/4-height vertical movement on `fastSpatial()`; reduced motion keeps cross-fade only | DECIDED |
+| Selection feedback (Clean type cards, Find Robot card/icon) | `colour()` and `fastSpatial()` scale; check icon enters/exits with fade + scale, static check/border remains | DECIDED |
 | Find Robot locator pulse | `ambientLoop(1600)` while active only; auto-stops after 12 s and has an explicit Stop button; skipped under reduced motion where the static rings convey state | DECIDED |
 | Map pan/zoom and edit drawing | direct gesture tracking; no animated bounce; map edits undoable | DECIDED |
 | Selectable chips, switches, cards | Material 3 platform state layer; 48 dp touch targets | DECIDED |
@@ -31,3 +35,4 @@ Unlisted motion → `DreamineTheme.motion.containerSpatial()` for movement and `
 ## Reduced motion
 - Enabled from Android "Remove animations" (`ANIMATOR_DURATION_SCALE == 0`) through `rememberSystemAnimationsEnabled` and `LocalReduceMotion`.
 - `DreamineMapCanvas` pulse is not composed under reduce motion; static locator rings remain.
+- All new `contentSwap()` transitions collapse to an opacity crossfade under reduce motion; map robot updates snap instead of interpolating.

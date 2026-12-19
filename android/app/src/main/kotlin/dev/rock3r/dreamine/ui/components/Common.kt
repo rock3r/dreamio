@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -189,19 +190,28 @@ fun StatusPill(
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     leadingDot: Boolean = false,
 ) {
+    val motion = DreamineTheme.motion
+    val animatedContainer by animateColorAsState(containerColor, motion.colour(), label = "statusPillContainer")
+    val animatedContent by animateColorAsState(contentColor, motion.colour(), label = "statusPillContent")
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 32.dp)
             .clip(CircleShape)
-            .background(containerColor)
+            .drawBehind { drawRect(animatedContainer) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (leadingDot) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(contentColor))
+            Box(Modifier.size(8.dp).clip(CircleShape).drawBehind { drawRect(animatedContent) })
         }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = { motion.contentSwap() },
+            label = "statusPillText",
+        ) { label ->
+            Text(label, style = MaterialTheme.typography.labelMedium, color = animatedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

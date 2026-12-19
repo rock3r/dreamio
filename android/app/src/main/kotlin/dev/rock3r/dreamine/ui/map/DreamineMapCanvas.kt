@@ -1,6 +1,7 @@
 package dev.rock3r.dreamine.ui.map
 
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -156,6 +157,10 @@ fun DreamineMapCanvas(
         value
     } else 0f
     val textMeasurer = rememberTextMeasurer()
+    val motion = DreamineTheme.motion
+    val robotX by animateFloatAsState(map.robotPosition.x, motion.dataSpatial(), label = "robotX")
+    val robotY by animateFloatAsState(map.robotPosition.y, motion.dataSpatial(), label = "robotY")
+    val robotHeading by animateFloatAsState(map.robotHeadingDeg, motion.dataSpatial(), label = "robotHeading")
     val density = LocalDensity.current
     val padPx = with(density) { 10.dp.toPx() }
 
@@ -550,7 +555,7 @@ fun DreamineMapCanvas(
             }
 
             // Robot
-            val robot = t.toPx(map.robotPosition)
+            val robot = t.toPx(MapPoint(robotX, robotY))
             val robotR = if (compact) 8.dp.toPx() else 13.dp.toPx()
             if (findRobotActive) {
                 drawCircle(scheme.primary.copy(alpha = 0.16f), radius = robotR * 3.2f, center = robot)
@@ -564,7 +569,7 @@ fun DreamineMapCanvas(
                     )
                 }
             }
-            val heading = Math.toRadians(map.robotHeadingDeg.toDouble())
+            val heading = Math.toRadians(robotHeading.toDouble())
             if (mapImage != null) {
                 // Keep HA's crisp raster robot icon visible: draw only a slim heading halo.
                 val halo = 15.dp.toPx()

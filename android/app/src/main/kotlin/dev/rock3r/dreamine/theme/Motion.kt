@@ -22,7 +22,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
@@ -72,6 +74,19 @@ class DreamineMotion(
     /** Values read as data (charts, progress, map coordinates) settle without expressive bounce. */
     fun <T> dataSpatial(): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else MotionScheme.standard().defaultSpatialSpec()
+
+    /** Shared fade + short vertical movement for in-place state/content swaps. */
+    fun contentSwap(): ContentTransform {
+        return if (reduceMotion) {
+            fadeIn(fade()) togetherWith fadeOut(fade())
+        } else {
+            (fadeIn(fade()) + slideInVertically(fastSpatial()) { it / 4 }) togetherWith
+                (fadeOut(fade()) + slideOutVertically(fastSpatial()) { -it / 4 })
+        }
+    }
+
+    /** Colour/opacity-only crossfade for in-place changes. */
+    fun colourCrossfade(): ContentTransform = fadeIn(fade()) togetherWith fadeOut(fade())
 
     /** Quick fades. */
     fun <T> fade(): FiniteAnimationSpec<T> = spatialScheme.fastEffectsSpec()

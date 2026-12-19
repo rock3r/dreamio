@@ -2,6 +2,15 @@ package dev.rock3r.dreamine.ui.screens
 
 import android.app.TimePickerDialog
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -84,6 +93,7 @@ import dev.rock3r.dreamine.model.MopHumidity
 import dev.rock3r.dreamine.model.RobotActivity
 import dev.rock3r.dreamine.model.SuctionLevel
 import dev.rock3r.dreamine.model.WaterLevel
+import dev.rock3r.dreamine.theme.DreamineTheme
 import dev.rock3r.dreamine.ui.components.BannerTone
 import dev.rock3r.dreamine.ui.components.DreamineCard
 import dev.rock3r.dreamine.ui.components.quantityText
@@ -181,6 +191,7 @@ fun CleanScreen(
 
 @Composable
 private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
+    val motion = DreamineTheme.motion
     DreamineCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         SectionHeader(title = "Cleaning type", subtitle = "Pick the action for this run")
         val stacked = LocalDensity.current.fontScale >= 1.3f
@@ -196,11 +207,21 @@ private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
                             CleanType.VacuumThenMop -> Icons.Rounded.CleaningServices
                             CleanType.MopAfterSweep -> Icons.Rounded.Layers
                         }
+                        val cardColor by animateColorAsState(
+                            if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            motion.colour(),
+                            label = "cleanTypeColor",
+                        )
+                        val borderColor by animateColorAsState(
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            motion.colour(),
+                            label = "cleanTypeBorder",
+                        )
                         Surface(
                             onClick = { onSelect(type) },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            color = cardColor,
+                            border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
                             modifier = (if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)).defaultMinSize(minHeight = 96.dp).semantics {
                                 contentDescription = "${type.label}: ${type.description}"
                                 role = Role.RadioButton
@@ -211,7 +232,11 @@ private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(icon, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     Text(type.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    if (isSelected) {
+                                    AnimatedVisibility(
+                                        visible = isSelected,
+                                        enter = fadeIn(motion.fade()) + scaleIn(motion.fastSpatial(), initialScale = 0.6f),
+                                        exit = fadeOut(motion.fade()) + scaleOut(motion.fastSpatial(), targetScale = 0.6f),
+                                    ) {
                                         Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -323,6 +348,7 @@ private fun SettingsCard(
     onSetObstacle: (Boolean) -> Unit,
     onSetOrder: (CleanOrder) -> Unit,
 ) {
+    val motion = DreamineTheme.motion
     DreamineCard {
         SectionHeader(title = "Cleaning settings", subtitle = "Suction, water and behavior")
         ToggleRow(
@@ -333,31 +359,36 @@ private fun SettingsCard(
         )
         val usesWater = state.cleanType != CleanType.Vacuum
         val usesSuction = state.cleanType != CleanType.Mop
-        if (state.cleanGenius) {
-            Spacer(Modifier.height(4.dp))
-            InfoBanner(
-                "Automatic mode: " + listOfNotNull(
-                    "suction ${state.suction.label.lowercase()}".takeIf { usesSuction },
-                    "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater },
-                    "mop ${state.mopHumidity.label.lowercase()}".takeIf { usesWater },
-                ).joinToString(" · "),
-                tone = BannerTone.Success,
-            )
-            Spacer(Modifier.height(6.dp))
-        } else {
-            Spacer(Modifier.height(4.dp))
-            if (usesSuction) {
-                SettingLabel("Suction power")
-                OptionChips(SuctionLevel.entries, state.suction, onSetSuction, { it.label })
-                Spacer(Modifier.height(12.dp))
-            }
-            if (usesWater) {
-                SettingLabel("Water flow")
-                OptionChips(WaterLevel.entries, state.waterLevel, onSetWater, { it.label })
-                Spacer(Modifier.height(12.dp))
-                SettingLabel("Mop humidity")
-                OptionChips(MopHumidity.entries, state.mopHumidity, onSetHumidity, { it.label })
-                Spacer(Modifier.height(12.dp))
+        AnimatedContent(
+            targetState = state.cleanGenius,
+            transitionSpec = { motion.contentSwap() },
+            label = "cleanGeniusMode",
+        ) { auto ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (auto) {
+                    InfoBanner(
+                        "Automatic mode: " + listOfNotNull(
+                            "suction ${state.suction.label.lowercase()}".takeIf { usesSuction },
+                            "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater },
+                            "mop ${state.mopHumidity.label.lowercase()}".takeIf { usesWater },
+                        ).joinToString(" · "),
+                        tone = BannerTone.Success,
+                    )
+                } else {
+                    if (usesSuction) {
+                        SettingLabel("Suction power")
+                        OptionChips(SuctionLevel.entries, state.suction, onSetSuction, { it.label })
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    if (usesWater) {
+                        SettingLabel("Water flow")
+                        OptionChips(WaterLevel.entries, state.waterLevel, onSetWater, { it.label })
+                        Spacer(Modifier.height(12.dp))
+                        SettingLabel("Mop humidity")
+                        OptionChips(MopHumidity.entries, state.mopHumidity, onSetHumidity, { it.label })
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
             }
         }
         SettingLabel("Clean passes")
