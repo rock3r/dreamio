@@ -32,7 +32,7 @@ Dreamine's live layer (`HaStates`, `RobotProfileParser`, `HaSnapshotParser`, `Ha
 
 ## What works live
 
-- Robot state, normalized friendly name, battery, charging status (preferring `sensor.*_charging_status` over `binary_sensor.*_charging_state`), activity, progress, current room, station cycle status, localized fault descriptions (when `sensor.*_error != no_error`), firmware version, and real cleaning history from `sensor.*_cleaning_history`.
+- Robot state, normalized friendly name, battery (from `sensor.*_battery_level`, falling back to vacuum `attributes.battery` / `attributes.battery_level`), charging status (`sensor.*_charging_status == charging`, treating `charging_completed` as docked and ready; falling back to `binary_sensor.*_charging_state` or raw `charging` state only when the status sensor is absent), activity, progress, current room, station cycle status, localized fault descriptions (when `sensor.*_error != no_error`), firmware version, and real cleaning history from `sensor.*_cleaning_history`.
 - Local vector map from `/api/camera_map_data_proxy/<map camera>` (falling back to the map camera PNG cached by `camera.attributes.updated_at` + `entity_picture`, avoiding ~160 KB / ~2 s re-downloads on unchanged polls), saved map name resolution from `vacuum.attributes.maps` (`saved_map_id` / `map_id` / `frame_id`), room bounds, robot/dock position, and MDI icon + English/Italian room and furniture classification.
 - Capability-gated commands through Home Assistant services:
   - Whole-home (`vacuum.start`) and room-segment cleaning (`dreame_vacuum.vacuum_clean_segment` with `segments` and `repeats`), pause, resume, dock, and locate.
@@ -59,7 +59,7 @@ Dreamine's live layer (`HaStates`, `RobotProfileParser`, `HaSnapshotParser`, `Ha
 | Hot water / station wash | `select.*_water_temperature`, `select.*_washing_mode` | Absent; exposes `select.*_mop_wash_level` (`deep`, `daily`, `water_saving`) | Hides hot-water toggle/temperature and station mode; shows **Mop wash level** chips |
 | Wash frequency | `select.*_self_clean_frequency` | Absent; exposes `number.*_self_clean_area` (`10..35 m²`) | Hides frequency chips; shows **Self-clean area** stepper (`10..35 m²`) |
 | Silent dry & detergent mix | `switch.*_silent_drying`, `switch.*_mop_washing_with_detergent` | Absent | Toggles hidden and rejected by planner |
-| Tank & bag presence sensors | `sensor.*_{clean_water_tank,dirty_water_tank,dust_bag,detergent}_status` | Absent | Shows **Not reported by integration** (never fabricated `Installed`) |
+| Tank & bag presence sensors | `sensor.*_{clean_water_tank,dirty_water_tank,dust_bag,detergent}_status` | Absent | Gates each supply row independently; unexposed sensors show **Not reported by integration** (never fabricated `Installed`) |
 | Water tank drain action | `button.*_empty_water_tank` | Absent; exposes `button.*_water_tank_draining` | Maps `Empty water` to `button.*_water_tank_draining` |
 | Consumables & resets | 6 parts including `wheel_dirty` and `scale_inhibitor` | Exposes 7 parts: `main_brush`, `side_brush`, `filter`, `sensor_dirty`, `mop_pad`, `silver_ion`, `detergent` (+ matching `button.*_reset_*`) | Displays only the 7 reported consumables and wires `MopPad`, `SilverIon`, and `Detergent` resets |
 | Route order | `quick`, `standard`, `intensive` | `select.*_cleaning_route` options: `quick`, `standard` | Shows **Room by room** and **Efficient** only; hides/rejects **Edges first** |

@@ -289,7 +289,11 @@ class DreamineViewModel(
                     cleanSpot = if (wasLive) null else state.cleanSpot,
                     mapEditTool = if (wasLive) MapEditTool.None else state.mapEditTool,
                     canUndoMapEdit = if (wasLive) false else state.canUndoMapEdit,
-                    mapImage = snapshot.mapImage ?: if (state.maps.size == 1 && state.maps.first().id == map.id) state.mapImage else null,
+                    mapImage = if (map.geometry != null) {
+                        null
+                    } else {
+                        snapshot.mapImage ?: if (state.maps.size == 1 && state.maps.first().id == map.id) state.mapImage else null
+                    },
                 )
             } else if (snapshot.mapImage != null) {
                 next = next.copy(mapImage = snapshot.mapImage)

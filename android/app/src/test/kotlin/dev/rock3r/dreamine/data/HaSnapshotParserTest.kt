@@ -196,8 +196,9 @@ class HaSnapshotParserTest {
 
         assertEquals("Test Robot", robot.name)
         assertEquals(100, robot.batteryPercent)
-        assertTrue(robot.isCharging)
+        assertFalse(robot.isCharging)
         assertEquals(RobotActivity.Docked, robot.activity)
+        assertEquals("Ready on dock", robot.activity.label)
         assertNull(robot.faultMessage)
         assertNull(robot.stationBusyLabel)
         assertEquals("Living Room", robot.currentRoom)
@@ -297,5 +298,259 @@ class HaSnapshotParserTest {
         assertEquals("X50 Ultra Complete", snap.deviceInfo?.name)
         assertEquals("Not exposed by Home Assistant REST", snap.deviceInfo?.model)
         assertEquals("Not exposed by Home Assistant", snap.deviceInfo?.hardware)
+        assertTrue(checkNotNull(snap.robot).isCharging)
+        assertEquals(RobotActivity.Docked, checkNotNull(snap.robot).activity)
+    }
+
+    @Test
+    fun partialSupplySensorsShowReportedValuesForPresentSensorsAndNotReportedForMissingOnes() {
+        // L20 fixture: none of the 4 sensors -> all 4 "Not reported" / "Not reported by integration"
+        val l20Snap = HaSnapshotParser.snapshot(l20States, "vacuum.test_robot", "camera.test_robot_map")
+        val l20Rows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(
+            checkNotNull(l20Snap.dock),
+            checkNotNull(l20Snap.capabilities),
+        )
+        assertEquals("Not reported by integration", l20Rows.cleanWaterTank)
+        assertEquals("Not reported by integration", l20Rows.dirtyWaterTank)
+        assertEquals("Not reported by integration", l20Rows.dustBag)
+        assertEquals("Not reported by integration", l20Rows.detergent)
+
+        // Partial fixture: only clean_water_tank + dust_bag sensors present
+        val partialJson = """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"friendly_name": "Bot"}},
+              {"entity_id": "sensor.bot_clean_water_tank_status", "state": "installed", "attributes": {}},
+              {"entity_id": "sensor.bot_dust_bag_status", "state": "not_installed", "attributes": {}}
+            ]
+        """.trimIndent()
+        val partialSnap = HaSnapshotParser.snapshot(HaStates.parse(partialJson), "vacuum.bot", "camera.bot_map")
+        val partialDock = checkNotNull(partialSnap.dock)
+        val partialCaps = checkNotNull(partialSnap.capabilities)
+        assertEquals("Installed", partialDock.cleanWaterTank)
+        assertEquals("Not reported", partialDock.dirtyWaterTank)
+        assertEquals("Not installed", partialDock.dustBag)
+        assertEquals("Not reported", partialDock.detergent)
+
+        val partialRows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(partialDock, partialCaps)
+        assertEquals("Detected · level unknown", partialRows.cleanWaterTank)
+        assertEquals("Not reported by integration", partialRows.dirtyWaterTank)
+        assertEquals("Not installed", partialRows.dustBag)
+        assertEquals("Not reported by integration", partialRows.detergent)
+
+        // X50 full set -> all four reported
+        val x50Snap = HaSnapshotParser.snapshot(x50States, "vacuum.x50", "camera.x50_map")
+        val x50Rows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(
+            checkNotNull(x50Snap.dock),
+            checkNotNull(x50Snap.capabilities),
+        )
+        assertEquals("Detected · level unknown", x50Rows.cleanWaterTank)
+        assertEquals("Detected · level unknown", x50Rows.dirtyWaterTank)
+        assertEquals("Detected · level unknown", x50Rows.dustBag)
+        assertEquals("Detected · level unknown", x50Rows.detergent)
+    }
+
+    @Test
+    fun chargingStatusTreatsOnlyChargingAsTrueAndUsesFallbacksOnlyWhenSensorAbsent() {
+        // 1. Dedicated sensor "charging" (case-insensitive) -> isCharging = true
+        val chargingJson = """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"friendly_name": "Bot"}},
+              {"entity_id": "sensor.bot_charging_status", "state": "Charging", "attributes": {}},
+              {"entity_id": "binary_sensor.bot_charging_state", "state": "off", "attributes": {}}
+            ]
+        """.trimIndent()
+        val chargingRobot = checkNotNull(
+            HaSnapshotParser.snapshot(HaStates.parse(chargingJson), "vacuum.bot", "camera.bot_map").robot,
+        )
+        assertTrue(chargingRobot.isCharging)
+        assertEquals(RobotActivity.Docked, chargingRobot.activity)
+        assertEquals("charging", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(chargingRobot))
+
+        // 2. Dedicated sensor "charging_completed" -> docked, isCharging = false, ready on dock (even if raw state is charging)
+        val completedJson = """
+            [
+              {"entity_id": "vacuum.bot", "state": "charging", "attributes": {"friendly_name": "Bot"}},
+              {"entity_id": "sensor.bot_charging_status", "state": "charging_completed", "attributes": {}},
+              {"entity_id": "binary_sensor.bot_charging_state", "state": "on", "attributes": {}}
+            ]
+        """.trimIndent()
+        val completedRobot = checkNotNull(
+            HaSnapshotParser.snapshot(HaStates.parse(completedJson), "vacuum.bot", "camera.bot_map").robot,
+        )
+        assertFalse(completedRobot.isCharging)
+        assertEquals(RobotActivity.Docked, completedRobot.activity)
+        assertEquals("Ready on dock", completedRobot.activity.label)
+        assertEquals("ready on dock", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(completedRobot))
+
+        // 3. Fallbacks when dedicated status sensor is absent/unavailable
+        val binaryFallbackOn = checkNotNull(
+            HaSnapshotParser.snapshot(
+                HaStates.parse(
+                    """
+                    [
+                      {"entity_id": "vacuum.bot", "state": "docked", "attributes": {}},
+                      {"entity_id": "binary_sensor.bot_charging_state", "state": "on", "attributes": {}}
+                    ]
+                    """.trimIndent(),
+                ),
+                "vacuum.bot",
+                "camera.bot_map",
+            ).robot,
+        )
+        assertTrue(binaryFallbackOn.isCharging)
+
+        val binaryFallbackOffDocked = checkNotNull(
+            HaSnapshotParser.snapshot(
+                HaStates.parse(
+                    """
+                    [
+                      {"entity_id": "vacuum.bot", "state": "docked", "attributes": {}},
+                      {"entity_id": "binary_sensor.bot_charging_state", "state": "off", "attributes": {}}
+                    ]
+                    """.trimIndent(),
+                ),
+                "vacuum.bot",
+                "camera.bot_map",
+            ).robot,
+        )
+        assertFalse(binaryFallbackOffDocked.isCharging)
+        assertEquals("ready on dock", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(binaryFallbackOffDocked))
+
+        val rawChargingFallback = checkNotNull(
+            HaSnapshotParser.snapshot(
+                HaStates.parse("""[{"entity_id": "vacuum.bot", "state": "charging", "attributes": {}}]"""),
+                "vacuum.bot",
+                "camera.bot_map",
+            ).robot,
+        )
+        assertTrue(rawChargingFallback.isCharging)
+    }
+
+    @Test
+    fun batteryPrefersDedicatedSensorThenBatteryAttributeThenBatteryLevelAttributeClamped() {
+        // 1. Only attributes.battery_level = 42 -> 42%
+        val batteryLevelOnly = HaStates.parse(
+            """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"battery_level": 42}},
+              {"entity_id": "sensor.bot_battery_level", "state": "unavailable", "attributes": {}}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals(
+            42,
+            checkNotNull(HaSnapshotParser.snapshot(batteryLevelOnly, "vacuum.bot", "camera.bot_map").robot).batteryPercent,
+        )
+
+        // 2. attributes.battery still works and takes precedence over attributes.battery_level when sensor is non-numeric
+        val batteryAttr = HaStates.parse(
+            """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"battery": 67, "battery_level": 42}},
+              {"entity_id": "sensor.bot_battery_level", "state": "not_a_number", "attributes": {}}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals(
+            67,
+            checkNotNull(HaSnapshotParser.snapshot(batteryAttr, "vacuum.bot", "camera.bot_map").robot).batteryPercent,
+        )
+
+        // 3. Dedicated sensor wins when available
+        val sensorWins = HaStates.parse(
+            """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"battery": 67, "battery_level": 42}},
+              {"entity_id": "sensor.bot_battery_level", "state": "89", "attributes": {}}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals(
+            89,
+            checkNotNull(HaSnapshotParser.snapshot(sensorWins, "vacuum.bot", "camera.bot_map").robot).batteryPercent,
+        )
+
+        // 4. Clamping 0..100 for out-of-range attributes.battery_level
+        val overMax = HaStates.parse(
+            """[{"entity_id": "vacuum.bot", "state": "docked", "attributes": {"battery_level": 135}}]""",
+        )
+        assertEquals(
+            100,
+            checkNotNull(HaSnapshotParser.snapshot(overMax, "vacuum.bot", "camera.bot_map").robot).batteryPercent,
+        )
+        val belowMin = HaStates.parse(
+            """[{"entity_id": "vacuum.bot", "state": "docked", "attributes": {"battery_level": -10}}]""",
+        )
+        assertEquals(
+            0,
+            checkNotNull(HaSnapshotParser.snapshot(belowMin, "vacuum.bot", "camera.bot_map").robot).batteryPercent,
+        )
+    }
+
+    @Test
+    fun geometryMapCombinesRawGridWithSavedMapNameMdiRoomKindsAndCleanTypeEditability() {
+        val rawPayload = org.json.JSONObject()
+            .put("empty_map", false)
+            .put(
+                "size",
+                org.json.JSONArray().put(0).put(0).put(0).put(0)
+                    .put(60).put(40).put(100),
+            )
+            .put(
+                "segments",
+                org.json.JSONArray()
+                    .put(org.json.JSONArray().put(1).apply { repeat(11) { put(org.json.JSONObject.NULL) }; put(2) })
+                    .put(org.json.JSONArray().put(2).apply { repeat(11) { put(org.json.JSONObject.NULL) }; put(1) }),
+            )
+            .put(
+                "data",
+                org.json.JSONObject()
+                    .put("1", org.json.JSONArray().put(0).put(20).put(20).put(0).put(21).put(20))
+                    .put("2", org.json.JSONArray().put(20).put(20).put(20))
+                    .put("255", org.json.JSONArray().put(0).put(39).put(40)),
+            )
+            .put("robot_position", org.json.JSONArray().put(1500).put(2000).put(135))
+            .put("charger_position", org.json.JSONArray().put(300).put(3800).put(0))
+
+        val parsedRaw = checkNotNull(RawMapParser.parse(rawPayload))
+        val snap = HaSnapshotParser.snapshot(
+            states = l20States,
+            vacuumEntity = "vacuum.test_robot",
+            cameraEntity = "camera.test_robot_map",
+            rawMap = parsedRaw,
+        )
+        assertEquals(true, snap.cleanTypeEditable)
+        val map = checkNotNull(snap.map)
+        assertEquals(7, map.id)
+        assertEquals("Test Map", map.name)
+        val geometry = checkNotNull(map.geometry)
+        assertEquals(60, geometry.gridWidth)
+        assertEquals(40, geometry.gridHeight)
+        assertEquals(135f, map.robotHeadingDeg, 0.001f)
+        assertEquals(0.25f, map.robotPosition.x, 0.001f)
+        assertEquals(0.5f, map.robotPosition.y, 0.001f)
+
+        val kitchen = map.rooms.first { it.id == 1 }
+        assertEquals("Cucina", kitchen.name)
+        assertEquals(RoomKind.Kitchen, kitchen.kind)
+        assertEquals("Tile", kitchen.floorMaterial)
+        assertNotNull(kitchen.labelPosition)
+
+        val furnitureKinds = map.furniture.associate { it.label to it.kind }
+        assertEquals(FurnitureKind.Sofa, furnitureKinds["Divano"])
+        assertEquals(FurnitureKind.Cabinet, furnitureKinds["Comodino"])
+
+        // When select.*_cleaning_mode is unavailable, cleanType falls back to vacuum attribute and cleanTypeEditable = false
+        val readOnlyCleanStates = HaStates.parse(
+            """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"friendly_name": "Bot", "cleaning_mode": "Mopping after sweeping"}},
+              {"entity_id": "select.bot_cleaning_mode", "state": "unavailable", "attributes": {"options": ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"]}}
+            ]
+            """.trimIndent(),
+        )
+        val readOnlySnap = HaSnapshotParser.snapshot(readOnlyCleanStates, "vacuum.bot", "camera.bot_map")
+        assertEquals(CleanType.MopAfterSweep, readOnlySnap.cleanType)
+        assertEquals(false, readOnlySnap.cleanTypeEditable)
     }
 }

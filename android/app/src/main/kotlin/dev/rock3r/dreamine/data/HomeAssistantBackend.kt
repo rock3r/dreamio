@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
 
 /**
@@ -26,6 +27,8 @@ class HomeAssistantBackend internal constructor(
         imageDecoder = { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() },
     )
 
+    private data class StatesCache(val key: String, val states: HaStates)
+
     @Volatile
     private var cachedMapCameraKey: String? = null
     @Volatile
@@ -38,10 +41,7 @@ class HomeAssistantBackend internal constructor(
     private var cachedRawMapStamp: String? = null
     @Volatile
     private var cachedRawMap: ParsedRawMap? = null
-    @Volatile
-    private var lastStatesKey: String? = null
-    @Volatile
-    private var lastStates: HaStates? = null
+    private val statesCache = AtomicReference<StatesCache?>(null)
 
     override suspend fun testConnection(config: BackendConfig) {
         withContext(Dispatchers.IO) {
@@ -86,8 +86,7 @@ class HomeAssistantBackend internal constructor(
             throw BackendUnavailableException(e.message ?: "Network error")
         }
         val states = HaStates.parse(statesJson)
-        lastStatesKey = statesKey(config)
-        lastStates = states
+        statesCache.set(StatesCache(statesKey(config), states))
         val camera = config.cameraEntity.trim()
         val rawMap = loadRawMap(config, states, camera)
         val snapshot = HaSnapshotParser.snapshot(
@@ -182,11 +181,10 @@ class HomeAssistantBackend internal constructor(
             val transport = transportFactory(config)
             val vacuum = config.vacuumEntity.trim()
             val key = statesKey(config)
-            val states = lastStates?.takeIf { lastStatesKey == key } ?: run {
+            val states = statesCache.get()?.takeIf { it.key == key }?.states ?: run {
                 val json = transport.request("GET", "/api/states")
                 HaStates.parse(json).also {
-                    lastStatesKey = key
-                    lastStates = it
+                    statesCache.set(StatesCache(key, it))
                 }
             }
             val caps = RobotProfileParser.capabilities(states, vacuum)

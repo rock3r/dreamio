@@ -26,13 +26,6 @@ internal val HA_CONSUMABLE_SPECS: List<HaConsumableSpec> = listOf(
     HaConsumableSpec("detergent", 9, "Detergent", ConsumableKind.Detergent, "detergent_left", "detergent_time_left", "reset_detergent"),
 )
 
-private val TANK_STATUS_SUFFIXES = listOf(
-    "clean_water_tank_status",
-    "dirty_water_tank_status",
-    "dust_bag_status",
-    "detergent_status",
-)
-
 internal object RobotProfileParser {
     fun capabilities(states: HaStates, vacuum: String): RobotCapabilities {
         val s = haEntitySuffix(vacuum)
@@ -68,7 +61,10 @@ internal object RobotProfileParser {
             supportsDetergentMix = states.exists("switch.${s}_mop_washing_with_detergent"),
             supportsStationMode = states.exists("select.${s}_washing_mode"),
             supportsMopWashFrequency = states.exists("select.${s}_self_clean_frequency"),
-            supportsTankStatus = TANK_STATUS_SUFFIXES.all { states.exists("sensor.${s}_$it") },
+            supportsCleanWaterTankStatus = states.exists("sensor.${s}_clean_water_tank_status"),
+            supportsDirtyWaterTankStatus = states.exists("sensor.${s}_dirty_water_tank_status"),
+            supportsDustBagStatus = states.exists("sensor.${s}_dust_bag_status"),
+            supportsDetergentStatus = states.exists("sensor.${s}_detergent_status"),
             supportsWaterTankDrain = states.exists("button.${s}_empty_water_tank") ||
                 states.exists("button.${s}_water_tank_draining"),
             consumableKeys = consumableKeys,

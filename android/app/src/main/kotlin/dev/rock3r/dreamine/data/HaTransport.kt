@@ -2,6 +2,9 @@ package dev.rock3r.dreamine.data
 
 import dev.rock3r.dreamine.model.BackendConfig
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
 
 internal class HaHttpException(val statusCode: Int, message: String) : Exception(message)
@@ -39,10 +42,10 @@ internal class HttpHaTransport(private val config: BackendConfig) : HaTransport 
     }
 
     private fun open(path: String, method: String, body: ByteArray?): HttpURLConnection {
-        val base = config.baseUrl.trim().trimEnd('/')
-        if (base.isBlank()) throw BackendUnavailableException("Set a Home Assistant URL first")
+        val targetUrl = resolveEndpointUrl(config.baseUrl, path)
         if (config.token.isBlank()) throw BackendAuthException("Paste a Home Assistant long-lived token")
-        val conn = URL(base + path).openConnection() as HttpURLConnection
+        val conn = (targetUrl.openConnection() as? HttpURLConnection)
+            ?: throw BackendUnavailableException("Home Assistant URL must start with http:// or https://")
         conn.requestMethod = method
         conn.connectTimeout = 5000
         conn.readTimeout = 8000
@@ -54,5 +57,36 @@ internal class HttpHaTransport(private val config: BackendConfig) : HaTransport 
             conn.outputStream.use { it.write(body) }
         }
         return conn
+    }
+
+    companion object {
+        internal fun resolveEndpointUrl(rawBaseUrl: String, path: String): URL {
+            val base = rawBaseUrl.trim().trimEnd('/')
+            if (base.isBlank()) throw BackendUnavailableException("Set a Home Assistant URL first")
+            if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
+                throw BackendUnavailableException("Home Assistant URL must start with http:// or https://")
+            }
+            try {
+                URI(base)
+            } catch (_: URISyntaxException) {
+                throw BackendUnavailableException("Invalid Home Assistant URL")
+            }
+            val parsedBase = try {
+                URL(base)
+            } catch (_: MalformedURLException) {
+                throw BackendUnavailableException("Invalid Home Assistant URL")
+            }
+            if (parsedBase.host.isNullOrBlank() || parsedBase.host.any { it.isWhitespace() }) {
+                throw BackendUnavailableException("Invalid Home Assistant URL")
+            }
+            if (parsedBase.port != -1 && parsedBase.port !in 1..65535) {
+                throw BackendUnavailableException("Invalid Home Assistant URL")
+            }
+            return try {
+                URL(base + path)
+            } catch (_: MalformedURLException) {
+                throw BackendUnavailableException("Invalid Home Assistant URL")
+            }
+        }
     }
 }

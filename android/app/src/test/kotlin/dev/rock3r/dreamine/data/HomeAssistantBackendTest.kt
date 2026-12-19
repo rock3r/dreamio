@@ -218,4 +218,244 @@ class HomeAssistantBackendTest {
             transport.calls.count { it.path == "/api/camera_proxy/camera.test_robot_map" },
         )
     }
+
+    @Test
+    fun statesCacheReusesMatchingConfigAndInvalidatesOnConfigChange() = runTest {
+        val otherRobotJson = l20Json.replace("test_robot", "second_robot")
+        val firstTransport = FakeTransport(
+            routes = mutableMapOf(
+                "GET /api/states" to { l20Json },
+                "POST /api/services/select/select_option" to { "[]" },
+            ),
+            byteRoutes = mutableMapOf(
+                "/api/camera_proxy/camera.test_robot_map" to { byteArrayOf(1, 2, 3) },
+            ),
+        )
+        val secondTransport = FakeTransport(
+            routes = mutableMapOf(
+                "GET /api/states" to { otherRobotJson },
+                "POST /api/services/select/select_option" to { "[]" },
+            ),
+        )
+        val backend = HomeAssistantBackend(
+            transportFactory = { cfg ->
+                if (cfg.vacuumEntity == "vacuum.second_robot" || cfg.baseUrl != l20Config.baseUrl) {
+                    secondTransport
+                } else {
+                    firstTransport
+                }
+            },
+            imageDecoder = { StubImageBitmap() },
+        )
+
+        // Populate cache via fetchSnapshot for l20Config
+        backend.fetchSnapshot(l20Config)
+        assertEquals(1, firstTransport.calls.count { it.method == "GET" && it.path == "/api/states" })
+
+        // Matching key -> execute reuses cached states without another GET /api/states
+        val cachedExec = backend.execute(l20Config, BackendCommand.SetOption("mopWashLevel", "deep"))
+        assertTrue("Expected cached execute to succeed, got $cachedExec", cachedExec.isSuccess)
+        assertEquals(
+            "Cached states should be reused when config key matches",
+            1,
+            firstTransport.calls.count { it.method == "GET" && it.path == "/api/states" },
+        )
+
+        // Different vacuumEntity -> cache miss, fetches fresh states for vacuum.second_robot (not stale test_robot)
+        val secondConfig = l20Config.copy(
+            vacuumEntity = "vacuum.second_robot",
+            cameraEntity = "camera.second_robot_map",
+        )
+        val switchedRobotExec = backend.execute(secondConfig, BackendCommand.SetOption("mopWashLevel", "daily"))
+        assertTrue("Expected execute after entity switch to succeed, got $switchedRobotExec", switchedRobotExec.isSuccess)
+        assertEquals(
+            "Config change (different entity) must fetch fresh /api/states",
+            1,
+            secondTransport.calls.count { it.method == "GET" && it.path == "/api/states" },
+        )
+        val postBody = JSONObject(checkNotNull(secondTransport.calls.last { it.method == "POST" }.body))
+        assertEquals("select.second_robot_mop_wash_level", postBody.getString("entity_id"))
+
+        // Subsequent execute with secondConfig reuses the newly cached states
+        val secondCachedExec = backend.execute(secondConfig, BackendCommand.SetOption("mopWashLevel", "deep"))
+        assertTrue(secondCachedExec.isSuccess)
+        assertEquals(1, secondTransport.calls.count { it.method == "GET" && it.path == "/api/states" })
+
+        // Different baseUrl -> cache miss, fetches fresh /api/states again
+        val differentHostConfig = secondConfig.copy(baseUrl = "https://other-ha.local:8123")
+        val switchedHostExec = backend.execute(differentHostConfig, BackendCommand.SetOption("mopWashLevel", "daily"))
+        assertTrue(switchedHostExec.isSuccess)
+        assertEquals(
+            "Config change (different baseUrl) must fetch fresh /api/states",
+            2,
+            secondTransport.calls.count { it.method == "GET" && it.path == "/api/states" },
+        )
+    }
+
+    @Test
+    fun httpTransportValidatesUrlSchemeRejectsMalformedUrlsWithoutLeakingTokenAndAllowsValidHttp() = runTest {
+        val secretToken = "super-secret-ha-token-98765"
+        val realBackend = HomeAssistantBackend(
+            transportFactory = { HttpHaTransport(it) },
+            imageDecoder = { StubImageBitmap() },
+        )
+
+        // 1. Non-HTTP(S) scheme -> BackendUnavailableException, not ClassCastException or auth error
+        for (badSchemeUrl in listOf("ftp://ha.local:8123", "ws://ha.local:8123", "file:///tmp/ha")) {
+            try {
+                realBackend.testConnection(l20Config.copy(baseUrl = badSchemeUrl, token = secretToken))
+                fail("Expected BackendUnavailableException for $badSchemeUrl")
+            } catch (e: BackendUnavailableException) {
+                assertTrue(
+                    "Expected scheme message, got: ${e.message}",
+                    e.message.orEmpty().contains("http://") && e.message.orEmpty().contains("https://"),
+                )
+                org.junit.Assert.assertFalse(
+                    "Exception message must never leak token",
+                    e.message.orEmpty().contains(secretToken),
+                )
+            }
+        }
+
+        // 2. Malformed URLs -> BackendUnavailableException, no token leak
+        for (malformedUrl in listOf("not a url", "http://", "http://ha.local:99999", "http://bad host:8123")) {
+            try {
+                realBackend.testConnection(l20Config.copy(baseUrl = malformedUrl, token = secretToken))
+                fail("Expected BackendUnavailableException for '$malformedUrl'")
+            } catch (e: BackendUnavailableException) {
+                assertTrue(e.message.orEmpty().isNotBlank())
+                org.junit.Assert.assertFalse(
+                    "Exception message must never leak token",
+                    e.message.orEmpty().contains(secretToken),
+                )
+            }
+        }
+
+        // 3. Valid http:// URL succeeds against a local loopback server
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 5000
+            val port = server.localPort
+            val serverThread = Thread {
+                repeat(3) {
+                    server.accept().use { client ->
+                        val reader = client.getInputStream().bufferedReader()
+                        val requestLine = reader.readLine().orEmpty()
+                        while (true) {
+                            val header = reader.readLine() ?: break
+                            if (header.isEmpty()) break
+                        }
+                        val body = when {
+                            " /api/states/vacuum.test_robot " in requestLine ->
+                                """{"entity_id":"vacuum.test_robot","state":"docked"}"""
+                            " /api/states/camera.test_robot_map " in requestLine ->
+                                """{"entity_id":"camera.test_robot_map","state":"idle"}"""
+                            else -> """{"message":"API running."}"""
+                        }
+                        val bytes = body.toByteArray(Charsets.UTF_8)
+                        val response = "HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        client.getOutputStream().apply {
+                            write(response.toByteArray(Charsets.UTF_8))
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            realBackend.testConnection(
+                l20Config.copy(baseUrl = "http://127.0.0.1:$port", token = secretToken),
+            )
+            serverThread.join(3000)
+        }
+    }
+
+    @Test
+    fun rawVectorMapGzipSkipsCameraBitmapAndCachesByUpdatedAt() = runTest {
+        val rawMapJson = JSONObject()
+            .put("empty_map", false)
+            .put(
+                "size",
+                org.json.JSONArray().put(0).put(0).put(0).put(0)
+                    .put(60).put(40).put(100),
+            )
+            .put(
+                "data",
+                JSONObject()
+                    .put("1", org.json.JSONArray().put(0).put(0).put(20))
+                    .put("2", org.json.JSONArray().put(20).put(0).put(20))
+                    .put("255", org.json.JSONArray().put(0).put(39).put(40)),
+            )
+            .put("robot_position", org.json.JSONArray().put(1000).put(1000).put(90))
+            .put("charger_position", org.json.JSONArray().put(500).put(500).put(0))
+            .toString()
+
+        val gzipBytes = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.GZIPOutputStream(out).use { gz ->
+                gz.write(rawMapJson.toByteArray(Charsets.UTF_8))
+            }
+        }.toByteArray()
+
+        var statesResponse = l20Json
+        val transport = FakeTransport(
+            routes = mutableMapOf(
+                "GET /api/states" to { statesResponse },
+            ),
+            byteRoutes = mutableMapOf(
+                "/api/camera_map_data_proxy/camera.test_robot_map" to { gzipBytes },
+                "/api/camera_proxy/camera.test_robot_map" to { byteArrayOf(1, 2, 3) },
+            ),
+        )
+        val backend = HomeAssistantBackend({ transport }, { StubImageBitmap() })
+
+        val first = backend.fetchSnapshot(l20Config)
+        org.junit.Assert.assertNotNull("Expected vector geometry from GZIP raw map", first.map?.geometry)
+        org.junit.Assert.assertNull("Camera bitmap must not be fetched when raw geometry exists", first.mapImage)
+        assertEquals("Test Map", first.map?.name)
+        assertEquals(7, first.map?.id)
+        assertEquals(1, transport.calls.count { it.path == "/api/camera_map_data_proxy/camera.test_robot_map" })
+        assertEquals(0, transport.calls.count { it.path == "/api/camera_proxy/camera.test_robot_map" })
+
+        // Unchanged updated_at -> cached vector map, zero new byte requests
+        statesResponse = l20Json.replace("2025-01-10T10:00:00.000000+00:00", "2025-01-10T10:00:02.000000+00:00")
+        val second = backend.fetchSnapshot(l20Config)
+        assertEquals(first.map?.geometry, second.map?.geometry)
+        org.junit.Assert.assertNull(second.mapImage)
+        assertEquals(1, transport.calls.count { it.path == "/api/camera_map_data_proxy/camera.test_robot_map" })
+        assertEquals(0, transport.calls.count { it.path == "/api/camera_proxy/camera.test_robot_map" })
+    }
+
+    @Test
+    fun executeRejectsUnavailableEntityWithoutPostingServiceCall() = runTest {
+        val transport = FakeTransport(
+            routes = mutableMapOf(
+                "GET /api/states" to { l20Json },
+                "POST /api/services/button/press" to { "[]" },
+            ),
+        )
+        val backend = HomeAssistantBackend({ transport }, { StubImageBitmap() })
+
+        // button.test_robot_reset_filter exists in ha_l20_states.json with state="unavailable"
+        val unavailableButton = backend.execute(
+            l20Config,
+            BackendCommand.ResetConsumable(dev.rock3r.dreamine.model.ConsumableKind.Filter, 3),
+        )
+        assertTrue("Expected failure on unavailable button entity", unavailableButton.isFailure)
+        assertTrue(unavailableButton.exceptionOrNull() is BackendUnavailableException)
+        assertTrue(
+            "Expected unavailable message, got: ${unavailableButton.exceptionOrNull()?.message}",
+            unavailableButton.exceptionOrNull()?.message.orEmpty().contains("unavailable in Home Assistant"),
+        )
+        assertEquals("Must not send POST for unavailable entity", 0, transport.calls.count { it.method == "POST" })
+
+        // button.test_robot_reset_main_brush has state="unknown" (normal idle HA button) -> succeeds and POSTs
+        val availableButton = backend.execute(
+            l20Config,
+            BackendCommand.ResetConsumable(dev.rock3r.dreamine.model.ConsumableKind.MainBrush, 1),
+        )
+        assertTrue("Expected success on unknown-state button, got $availableButton", availableButton.isSuccess)
+        assertEquals(1, transport.calls.count { it.method == "POST" })
+    }
 }

@@ -95,10 +95,13 @@ import dev.rock3r.dreamine.model.BackendConfig
 import dev.rock3r.dreamine.model.BackendMode
 import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.Consumable
+import dev.rock3r.dreamine.model.DockSettings
 import dev.rock3r.dreamine.model.DreamineUiState
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.OtaState
+import dev.rock3r.dreamine.model.RobotActivity
 import dev.rock3r.dreamine.model.RobotCapabilities
+import dev.rock3r.dreamine.model.RobotStatus
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.MapEditTool
@@ -155,7 +158,7 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                 Column(Modifier.weight(1f)) {
                     Text("Station status", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                     Text(state.robot.stationBusyLabel ?: "Idle on dock", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("Battery ${state.robot.batteryPercent}% · ${if (state.robot.isCharging) "charging" else "on battery"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                    Text("Battery ${state.robot.batteryPercent}% · ${batteryChargingLabel(state.robot)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                 }
                 val modeBadge = when {
                     caps.supportsStationMode -> "${state.dock.stationMode} mode"
@@ -187,18 +190,19 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                 FilledTonalButton(onClick = { viewModel.stationAction("Drying mops · ${state.dock.dryMinutes} min", StationCommand.DryMops) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Dry mops") }
                 FilledTonalButton(
                     onClick = { viewModel.stationAction("Emptying waste water", StationCommand.EmptyWater) },
-                    enabled = caps.supportsWaterTankDrain && state.dock.dirtyWaterTank != "Not installed",
+                    enabled = caps.supportsWaterTankDrain && (!caps.supportsDirtyWaterTankStatus || state.dock.dirtyWaterTank != "Not installed"),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) { Text("Empty water") }
                 FilledTonalButton(onClick = { viewModel.stationAction("Self-cleaning base station", StationCommand.SelfClean) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Clean base") }
             }
         }
         DreamineCard {
+            val supplies = dockSupplyRows(state.dock, caps)
             SectionHeader(title = "Tank & supplies", subtitle = "Live status reported by the dock")
-            InfoRow("Clean water tank", supplyStatus(if (caps.supportsTankStatus) state.dock.cleanWaterTank else "Not reported"))
-            InfoRow("Dirty water tank", supplyStatus(if (caps.supportsTankStatus) state.dock.dirtyWaterTank else "Not reported"))
-            InfoRow("Dust bag", supplyStatus(if (caps.supportsTankStatus) state.dock.dustBag else "Not reported"))
-            InfoRow("Detergent", supplyStatus(if (caps.supportsTankStatus) state.dock.detergent else "Not reported"))
+            InfoRow("Clean water tank", supplies.cleanWaterTank)
+            InfoRow("Dirty water tank", supplies.dirtyWaterTank)
+            InfoRow("Dust bag", supplies.dustBag)
+            InfoRow("Detergent", supplies.detergent)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Tank and bag presence comes from the robot. Fill levels require a local broker connection.",
@@ -823,7 +827,7 @@ fun FindRobotScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack
                 interactive = false,
             )
             Spacer(Modifier.height(10.dp))
-            SettingsRow("Battery", "${state.robot.batteryPercent}% · ${if (state.robot.isCharging) "charging" else "on battery"}")
+            SettingsRow("Battery", "${state.robot.batteryPercent}% · ${batteryChargingLabel(state.robot)}")
             SettingsRow("Status", state.robot.activity.label)
         }
     }
@@ -1150,6 +1154,26 @@ private fun InfoCell(label: String, value: String, modifier: Modifier = Modifier
 private fun SettingLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
+}
+
+internal data class DockSupplyRows(
+    val cleanWaterTank: String,
+    val dirtyWaterTank: String,
+    val dustBag: String,
+    val detergent: String,
+)
+
+internal fun dockSupplyRows(dock: DockSettings, caps: RobotCapabilities): DockSupplyRows = DockSupplyRows(
+    cleanWaterTank = supplyStatus(if (caps.supportsCleanWaterTankStatus) dock.cleanWaterTank else "Not reported"),
+    dirtyWaterTank = supplyStatus(if (caps.supportsDirtyWaterTankStatus) dock.dirtyWaterTank else "Not reported"),
+    dustBag = supplyStatus(if (caps.supportsDustBagStatus) dock.dustBag else "Not reported"),
+    detergent = supplyStatus(if (caps.supportsDetergentStatus) dock.detergent else "Not reported"),
+)
+
+internal fun batteryChargingLabel(robot: RobotStatus): String = when {
+    robot.isCharging || robot.activity == RobotActivity.Charging -> "charging"
+    robot.activity == RobotActivity.Docked -> "ready on dock"
+    else -> "on battery"
 }
 
 internal fun supplyStatus(value: String): String = when {

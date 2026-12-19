@@ -154,16 +154,15 @@ internal object HaSnapshotParser {
             else -> RobotActivity.Docked
         }
         val battery = states.state("sensor.${s}_battery_level")?.toFloatOrNull()?.roundToInt()
-            ?: attrs?.optInt("battery", -1)?.takeIf { it >= 0 }
+            ?: parseBatteryAttr(attrs, "battery")
+            ?: parseBatteryAttr(attrs, "battery_level")
             ?: 100
         val chargingStatus = states.state("sensor.${s}_charging_status")
         val charging = if (chargingStatus != null) {
-            chargingStatus.equals("charging", ignoreCase = true) ||
-                chargingStatus.equals("charging_completed", ignoreCase = true)
+            chargingStatus.equals("charging", ignoreCase = true)
         } else {
-            states.state("binary_sensor.${s}_charging_state") == "on" ||
-                rawState == "docked" ||
-                rawState == "charging"
+            states.state("binary_sensor.${s}_charging_state")?.equals("on", ignoreCase = true) == true ||
+                rawState.equals("charging", ignoreCase = true)
         }
         val progressRaw = states.state("sensor.${s}_cleaning_progress") ?: attrs?.optString("cleaning_progress")
         val progress = progressRaw?.toFloatOrNull()?.let { if (it > 1f) it / 100f else it } ?: 0f
@@ -208,6 +207,16 @@ internal object HaSnapshotParser {
             nextScheduleLabel = if (attrs?.optBoolean("scheduled_clean", false) == true) "Schedule active" else "No schedule configured",
             faultMessage = faultMessage,
         )
+    }
+
+    private fun parseBatteryAttr(attrs: JSONObject?, key: String): Int? {
+        if (attrs == null || !attrs.has(key) || attrs.isNull(key)) return null
+        val raw: Any? = attrs.opt(key)
+        return when (raw) {
+            is Number -> raw.toDouble().takeIf { !it.isNaN() && !it.isInfinite() }?.roundToInt()
+            is String -> raw.trim().toFloatOrNull()?.roundToInt()
+            else -> null
+        }
     }
 
     private fun formatLastCleanTimestamp(raw: String, zone: ZoneId): String =

@@ -87,7 +87,10 @@ class HaParsingTest {
         assertFalse(caps.supportsDetergentMix)
         assertFalse(caps.supportsStationMode)
         assertFalse(caps.supportsMopWashFrequency)
-        assertFalse(caps.supportsTankStatus)
+        assertFalse(caps.supportsCleanWaterTankStatus)
+        assertFalse(caps.supportsDirtyWaterTankStatus)
+        assertFalse(caps.supportsDustBagStatus)
+        assertFalse(caps.supportsDetergentStatus)
         assertTrue(caps.supportsWaterTankDrain)
         assertTrue(caps.hasCleaningHistory)
 
@@ -132,7 +135,10 @@ class HaParsingTest {
         assertTrue(caps.supportsDetergentMix)
         assertTrue(caps.supportsStationMode)
         assertTrue(caps.supportsMopWashFrequency)
-        assertTrue(caps.supportsTankStatus)
+        assertTrue(caps.supportsCleanWaterTankStatus)
+        assertTrue(caps.supportsDirtyWaterTankStatus)
+        assertTrue(caps.supportsDustBagStatus)
+        assertTrue(caps.supportsDetergentStatus)
         assertTrue(caps.supportsWaterTankDrain)
         assertTrue(caps.hasCleaningHistory)
         assertNull(caps.selfCleanAreaRange)
@@ -142,6 +148,24 @@ class HaParsingTest {
         assertEquals("intensive", caps.routeOption(CleanOrder.EdgeFirst))
         assertTrue("wheel" in caps.consumableKeys)
         assertTrue("scale_inhibitor" in caps.consumableKeys)
+    }
+
+    @Test
+    fun partialSupplySensorsGateEachSupplyIndependently() {
+        val json = """
+            [
+              {"entity_id": "vacuum.bot", "state": "docked", "attributes": {"friendly_name": "Bot"}},
+              {"entity_id": "sensor.bot_clean_water_tank_status", "state": "installed", "attributes": {}},
+              {"entity_id": "sensor.bot_dust_bag_status", "state": "full", "attributes": {}}
+            ]
+        """.trimIndent()
+        val states = HaStates.parse(json)
+        val caps = RobotProfileParser.capabilities(states, "vacuum.bot")
+
+        assertTrue(caps.supportsCleanWaterTankStatus)
+        assertFalse(caps.supportsDirtyWaterTankStatus)
+        assertTrue(caps.supportsDustBagStatus)
+        assertFalse(caps.supportsDetergentStatus)
     }
 
     @Test
