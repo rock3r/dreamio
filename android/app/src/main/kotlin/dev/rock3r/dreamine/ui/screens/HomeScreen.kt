@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -162,12 +163,9 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
     } else {
         state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
+    val largeText = LocalDensity.current.fontScale >= 1.4f
+    val titleBlock: @Composable () -> Unit = {
+        Column {
             Text(
                 "Dreamine",
                 style = MaterialTheme.typography.headlineMedium,
@@ -180,6 +178,8 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    val pillBlock: @Composable () -> Unit = {
         Box(modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onOpenConnection)) {
             StatusPill(
                 text = connectionLabel,
@@ -197,6 +197,24 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
                 },
                 leadingDot = true,
             )
+        }
+    }
+    if (largeText) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            titleBlock()
+            pillBlock()
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { titleBlock() }
+            pillBlock()
         }
     }
 }
@@ -265,14 +283,14 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                 Text(
                     when {
                         isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
-                        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before starting a clean"
-                        else -> robot.faultMessage ?: "Dock idle · ready"
+                        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before cleaning · ${robot.batteryPercent}% battery"
+                        else -> (robot.faultMessage ?: "Dock idle · ready") + " · ${robot.batteryPercent}% battery"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
                 )
             }
-            RobotHeroArt(robot.activity, robot.batteryPercent, Modifier.size(108.dp))
+            RobotHeroArt(robot.activity, robot.batteryPercent, Modifier.size(108.dp), showBatteryText = LocalDensity.current.fontScale < 1.4f)
         }
         if (isBusy) {
             Spacer(Modifier.height(14.dp))
@@ -354,7 +372,7 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
 }
 
 @Composable
-private fun RobotHeroArt(activity: RobotActivity, battery: Int, modifier: Modifier = Modifier) {
+private fun RobotHeroArt(activity: RobotActivity, battery: Int, modifier: Modifier = Modifier, showBatteryText: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier.semantics { contentDescription = "Battery $battery percent" }) {
         Canvas(Modifier.fillMaxSize()) {
@@ -383,7 +401,9 @@ private fun RobotHeroArt(activity: RobotActivity, battery: Int, modifier: Modifi
             strokeWidth = 5.dp,
             contentDescription = "Battery $battery percent",
         ) {
-            Text("$battery%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer, maxLines = 1)
+            if (showBatteryText) {
+                Text("$battery%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer, maxLines = 1)
+            }
         }
         Surface(
             color = scheme.surface.copy(alpha = 0.88f),

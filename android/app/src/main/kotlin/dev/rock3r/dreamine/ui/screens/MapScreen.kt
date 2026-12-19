@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -86,6 +88,7 @@ fun MapScreen(
     modifier: Modifier = Modifier,
 ) {
     var showLiveMarkups by rememberSaveable { mutableStateOf(false) }
+    var editMode by rememberSaveable { mutableStateOf(false) }
     var renameRoomId by rememberSaveable { mutableStateOf<Int?>(null) }
     var renameMapId by rememberSaveable { mutableStateOf<Int?>(null) }
     var roomNameDraft by rememberSaveable { mutableStateOf("") }
@@ -103,13 +106,13 @@ fun MapScreen(
                 )
                 DreamineMapCanvas(
                     map = map,
-                    selectedRoomIds = if (state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Rooms) state.selectedRoomIds else emptySet(),
+                    selectedRoomIds = if (!editMode && state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Rooms) state.selectedRoomIds else emptySet(),
                     editTool = state.mapEditTool,
                     findRobotActive = state.findRobotActive,
                     cleanZone = state.cleanZone,
                     cleanSpot = state.cleanSpot,
                     mapImage = state.mapImage,
-                    onRoomTap = viewModel::toggleRoomForCleaning,
+                    onRoomTap = if (editMode) ({}) else viewModel::toggleRoomForCleaning,
                     onCreateNoGo = viewModel::addNoGoZone,
                     onCreateWall = viewModel::addWall,
                     onCreateCarpet = viewModel::addCarpet,
@@ -119,19 +122,15 @@ fun MapScreen(
                     onCreateSpot = viewModel::setCleanSpot,
                     modifier = Modifier.fillMaxWidth().then(if (wide) Modifier.weight(1f) else Modifier.height(330.dp)),
                 )
-                val toolOptions = if (state.demoMode) MapEditTool.entries else MapEditTool.entries.filterNot { it == MapEditTool.Zone || it == MapEditTool.Spot }
-                if (state.demoMode || showLiveMarkups) {
+                val permanentTools = listOf(MapEditTool.NoGoZone, MapEditTool.Wall, MapEditTool.Carpet, MapEditTool.NoMopZone, MapEditTool.Furniture)
+                val selectionTools = listOf(MapEditTool.None, MapEditTool.Zone, MapEditTool.Spot)
+                val showPermanentTools = if (state.demoMode) editMode else showLiveMarkups
+                if (showPermanentTools) {
                     OptionChips(
-                        options = toolOptions,
-                        selected = state.mapEditTool.takeIf { it in toolOptions } ?: MapEditTool.None,
+                        options = permanentTools,
+                        selected = state.mapEditTool.takeIf { it in permanentTools } ?: MapEditTool.NoGoZone,
                         onSelect = viewModel::setMapEditTool,
-                        label = { tool ->
-                            when (tool) {
-                                MapEditTool.Zone -> "Zone"
-                                MapEditTool.Spot -> "Spot"
-                                else -> tool.label
-                            }
-                        },
+                        label = { it.label },
                     )
                     if (state.mapEditTool == MapEditTool.Furniture) {
                         OptionChips(
@@ -141,9 +140,27 @@ fun MapScreen(
                             label = { it.label },
                         )
                     }
+                    FilledTonalButton(
+                        onClick = {
+                            if (state.demoMode) editMode = false else showLiveMarkups = false
+                            viewModel.setMapEditTool(MapEditTool.None)
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) { Text(if (state.demoMode) "Done editing map" else "Done with local markups") }
+                } else if (state.demoMode) {
+                    OptionChips(
+                        options = selectionTools,
+                        selected = state.mapEditTool.takeIf { it in selectionTools } ?: MapEditTool.None,
+                        onSelect = viewModel::setMapEditTool,
+                        label = { when (it) { MapEditTool.Zone -> "Zone"; MapEditTool.Spot -> "Spot"; else -> "View" } },
+                    )
+                    FilledTonalButton(
+                        onClick = { editMode = true; viewModel.setMapEditTool(MapEditTool.NoGoZone) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) { Text("Edit map") }
                 } else {
                     FilledTonalButton(
-                        onClick = { showLiveMarkups = true },
+                        onClick = { showLiveMarkups = true; viewModel.setMapEditTool(MapEditTool.NoGoZone) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) { Text("Local markups (optional)") }
                 }
@@ -180,6 +197,7 @@ fun MapScreen(
                 onOpenClean = onOpenClean,
                 onRenameRoom = { id, name -> renameRoomId = id; roomNameDraft = name },
                 onRenameMap = { id, name -> renameMapId = id; mapNameDraft = name },
+                showCleanCta = !editMode && !showLiveMarkups,
                 modifier = m,
             )
         }
@@ -282,11 +300,14 @@ private fun MapControls(
     onOpenClean: () -> Unit,
     onRenameRoom: (Int, String) -> Unit,
     onRenameMap: (Int, String) -> Unit,
+    showCleanCta: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var showLayers by rememberSaveable { mutableStateOf(false) }
+    var manageRooms by rememberSaveable { mutableStateOf(false) }
+    val largeText = LocalDensity.current.fontScale >= 1.4f
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -319,7 +340,11 @@ private fun MapControls(
         if (!state.demoMode) {
             InfoBanner("Live map from Home Assistant · edits stay on this device.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Info)
         }
-        MapCleanCta(state, viewModel)
+        if (showCleanCta) {
+            MapCleanCta(state, viewModel)
+        } else {
+            InfoBanner("Editing the map · finish editing before starting a clean.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Info)
+        }
 
         // Layers & accessible actions for the active tool.
         DreamineCard {
@@ -385,8 +410,11 @@ private fun MapControls(
                 title = "Rooms",
                 subtitle = if (state.cleanScope != dev.rock3r.dreamine.model.CleanScope.Rooms) "Switch scope to Rooms and tap rooms" else if (state.selectedRoomIds.isEmpty()) "Tap rooms on the map or pick below" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size),
                 trailing = {
-                    if (state.selectedRoomIds.isNotEmpty()) {
-                        TextButton(onClick = onOpenClean) { Text("Clean setup") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { manageRooms = !manageRooms }) { Text(if (manageRooms) "Done" else "Manage") }
+                        if (!manageRooms && state.selectedRoomIds.isNotEmpty()) {
+                            TextButton(onClick = onOpenClean) { Text("Clean setup") }
+                        }
                     }
                 },
             )
@@ -407,20 +435,25 @@ private fun MapControls(
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(12.dp).clip(CircleShape).background(swatch))
                         Column(Modifier.weight(1f)) {
-                            Text(room.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                            Text("${"%.1f".format(room.areaSqM)} m² · ${room.floorMaterial} · order ${room.cleanOrder}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(room.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, maxLines = 2)
+                            Text("${"%.1f".format(room.areaSqM)} m² · ${room.floorMaterial}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { viewModel.moveRoomOrder(room.id, true) }) {
-                            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move ${room.name} earlier in cleaning order", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = { viewModel.moveRoomOrder(room.id, false) }) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move ${room.name} later in cleaning order", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = { onRenameRoom(room.id, room.name) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Rename ${room.name}", modifier = Modifier.size(18.dp))
-                        }
-                        if (selected) {
-                            StatusPill("Selected", containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                        if (manageRooms) {
+                            IconButton(onClick = { viewModel.moveRoomOrder(room.id, true) }) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move ${room.name} earlier in cleaning order", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { viewModel.moveRoomOrder(room.id, false) }) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move ${room.name} later in cleaning order", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { onRenameRoom(room.id, room.name) }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Rename ${room.name}", modifier = Modifier.size(18.dp))
+                            }
+                        } else if (selected) {
+                            if (largeText) {
+                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            } else {
+                                StatusPill("Selected", containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                            }
                         }
                     }
                 }

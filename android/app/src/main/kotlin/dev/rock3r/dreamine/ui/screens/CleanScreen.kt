@@ -1,5 +1,7 @@
 package dev.rock3r.dreamine.ui.screens
 
+import android.app.TimePickerDialog
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -7,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,9 +63,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -177,10 +183,11 @@ fun CleanScreen(
 private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
     DreamineCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         SectionHeader(title = "Cleaning type", subtitle = "Pick the action for this run")
-        val rows = CleanType.entries.chunked(2)
+        val stacked = LocalDensity.current.fontScale >= 1.3f
+        val rows = if (stacked) CleanType.entries.map { listOf(it) } else CleanType.entries.chunked(2)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.selectableGroup()) {
             rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { type ->
                         val isSelected = type == selected
                         val icon: ImageVector = when (type) {
@@ -194,7 +201,7 @@ private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
                             shape = RoundedCornerShape(20.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                             border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 96.dp).semantics {
+                            modifier = (if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)).defaultMinSize(minHeight = 96.dp).semantics {
                                 contentDescription = "${type.label}: ${type.description}"
                                 role = Role.RadioButton
                                 this.selected = isSelected
@@ -212,7 +219,7 @@ private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
                             }
                         }
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                    if (row.size == 1 && !stacked) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -461,6 +468,7 @@ private fun SummaryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SchedulesCard(
     schedules: List<dev.rock3r.dreamine.model.ScheduleItem>,
@@ -469,19 +477,35 @@ private fun SchedulesCard(
     onDelete: (Int) -> Unit,
     live: Boolean = false,
 ) {
+    val context = LocalContext.current
     var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
     var showDialog by rememberSaveable { mutableStateOf(false) }
     var deleteId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var timeDraft by rememberSaveable { mutableStateOf("") }
-    var daysDraft by rememberSaveable { mutableStateOf("") }
-    var summaryDraft by rememberSaveable { mutableStateOf("") }
+    var timeDraft by rememberSaveable { mutableStateOf("08:30") }
+    var daysMask by rememberSaveable { mutableStateOf(127) }
+    var summaryDraft by rememberSaveable { mutableStateOf("Whole home · Vacuum & mop") }
+
+    val dayLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val summaryOptions = listOf(
+        "Whole home · Vacuum & mop",
+        "Whole home · Vacuum",
+        "Selected rooms · Vacuum & mop",
+        "Dock only · Wash & dry",
+    ).let { base -> if (summaryDraft.isNotBlank() && summaryDraft !in base) base + summaryDraft else base }
 
     fun openEditor(item: dev.rock3r.dreamine.model.ScheduleItem?) {
         editingId = item?.id
         timeDraft = item?.time ?: "08:30"
-        daysDraft = item?.days ?: "Daily"
+        daysMask = parseDaysMask(item?.days ?: "Daily")
         summaryDraft = item?.summary ?: "Whole home · Vacuum & mop"
         showDialog = true
+    }
+
+    fun openTimePicker() {
+        val parts = timeDraft.split(":")
+        val hour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8
+        val minute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 30
+        TimePickerDialog(context, { _, h, m -> timeDraft = "%02d:%02d".format(h, m) }, hour, minute, true).show()
     }
 
     if (showDialog) {
@@ -489,19 +513,53 @@ private fun SchedulesCard(
             onDismissRequest = { showDialog = false },
             title = { Text(if (editingId == null) "Add schedule" else "Edit schedule") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = timeDraft, onValueChange = { timeDraft = it }, label = { Text("Time (HH:mm)") }, singleLine = true)
-                    OutlinedTextField(value = daysDraft, onValueChange = { daysDraft = it }, label = { Text("Days (Daily, Mon–Fri…)") }, singleLine = true)
-                    OutlinedTextField(value = summaryDraft, onValueChange = { summaryDraft = it }, label = { Text("What to clean") })
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(
+                        onClick = { openTimePicker() },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    ) { Text("Time · $timeDraft") }
+                    Text("Repeat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dayLabels.forEachIndexed { index, label ->
+                            val selected = (daysMask and (1 shl index)) != 0
+                            FilterChip(
+                                selected = selected,
+                                onClick = { daysMask = daysMask xor (1 shl index) },
+                                label = { Text(label) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { daysMask = 31 }) { Text("Weekdays") }
+                        TextButton(onClick = { daysMask = 96 }) { Text("Weekends") }
+                        TextButton(onClick = { daysMask = 127 }) { Text("Daily") }
+                    }
+                    if (daysMask == 0) {
+                        Text("Choose at least one day", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text("What to clean", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OptionChips(
+                        options = summaryOptions,
+                        selected = summaryDraft,
+                        onSelect = { summaryDraft = it },
+                        label = { it },
+                    )
+                    Text(
+                        "${summaryDraft} · ${formatDays(daysMask)} at $timeDraft",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onSave(editingId, timeDraft, daysDraft, summaryDraft)
+                        onSave(editingId, timeDraft, formatDays(daysMask), summaryDraft)
                         showDialog = false
                     },
-                    enabled = timeDraft.isNotBlank() && daysDraft.isNotBlank() && summaryDraft.isNotBlank(),
+                    enabled = daysMask != 0 && summaryDraft.isNotBlank(),
                 ) { Text("Save") }
             },
             dismissButton = {
@@ -570,3 +628,27 @@ private fun SchedulesCard(
     }
 }
 
+private fun parseDaysMask(days: String): Int {
+    val d = days.lowercase()
+    return when {
+        "daily" in d -> 127
+        "weekday" in d || "mon–fri" in d || "mon-fri" in d -> 31
+        "weekend" in d || (d.contains("sat") && d.contains("sun") && !d.contains("mon")) -> 96
+        else -> {
+            val tokens = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+            var mask = 0
+            tokens.forEachIndexed { i, t -> if (d.contains(t)) mask = mask or (1 shl i) }
+            if (mask == 0) 127 else mask
+        }
+    }
+}
+
+private fun formatDays(mask: Int): String {
+    val labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    return when (mask) {
+        127 -> "Daily"
+        31 -> "Weekdays (Mon–Fri)"
+        96 -> "Weekends (Sat–Sun)"
+        else -> labels.mapIndexedNotNull { i, l -> l.takeIf { (mask and (1 shl i)) != 0 } }.joinToString(", ")
+    }
+}
