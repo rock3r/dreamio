@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.rock3r.dreamine.data.BackendAuthException
 import dev.rock3r.dreamine.data.BackendCommand
 import dev.rock3r.dreamine.data.BackendSnapshot
+import dev.rock3r.dreamine.data.BackendUnavailableException
 import dev.rock3r.dreamine.data.ConnectionStore
 import dev.rock3r.dreamine.data.DreamineBackend
 import dev.rock3r.dreamine.data.HomeAssistantBackend
@@ -20,6 +21,8 @@ import dev.rock3r.dreamine.model.CleaningHistoryEntry
 import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.Consumable
 import dev.rock3r.dreamine.model.DemoData
+import dev.rock3r.dreamine.model.DeviceInfo
+import dev.rock3r.dreamine.model.DockSettings
 import dev.rock3r.dreamine.model.DreamineUiState
 import dev.rock3r.dreamine.model.FurnitureItem
 import dev.rock3r.dreamine.model.FurnitureKind
@@ -27,10 +30,14 @@ import dev.rock3r.dreamine.model.MapBackup
 import dev.rock3r.dreamine.model.MapEditTool
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
+import dev.rock3r.dreamine.model.MatterState
 import dev.rock3r.dreamine.model.MopHumidity
 import dev.rock3r.dreamine.model.NoGoZone
 import dev.rock3r.dreamine.model.NoMopZone
+import dev.rock3r.dreamine.model.OtaState
 import dev.rock3r.dreamine.model.RobotActivity
+import dev.rock3r.dreamine.model.RobotCapabilities
+import dev.rock3r.dreamine.model.RobotStatus
 import dev.rock3r.dreamine.model.Room
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.ScheduleItem
@@ -127,6 +134,9 @@ class DreamineViewModel(
             } catch (e: Exception) {
                 val state = when (e) {
                     is BackendAuthException -> ConnectionState.AuthFailed
+                    is BackendUnavailableException -> ConnectionState.Error(
+                        e.message?.takeIf { it.isNotBlank() } ?: "Can't reach Home Assistant. Check the URL and try again.",
+                    )
                     else -> ConnectionState.Error("Can't reach Home Assistant. Check the URL and try again.")
                 }
                 _uiState.update { it.copy(connection = state) }
@@ -143,8 +153,13 @@ class DreamineViewModel(
         _uiState.update {
             it.copy(
                 demoMode = true,
+                capabilities = RobotCapabilities.Demo,
                 connection = ConnectionState.Demo,
                 backendConfig = demoConfig,
+                robot = RobotStatus(),
+                dock = DockSettings(),
+                ota = OtaState(),
+                matter = MatterState(),
                 maps = listOf(DemoData.groundFloor, DemoData.upperFloor),
                 currentMapId = 1,
                 consumables = DemoData.consumables,
@@ -158,7 +173,7 @@ class DreamineViewModel(
                 canUndoMapEdit = false,
                 cleanTypeEditable = true,
                 findRobotActive = false,
-                deviceInfo = it.deviceInfo.copy(connectionLabel = "Demo data · local broker not active yet"),
+                deviceInfo = DeviceInfo(connectionLabel = "Demo data · local broker not active yet"),
             )
         }
         message("Switched back to demo state")
@@ -213,7 +228,15 @@ class DreamineViewModel(
 
     private fun applyLiveSnapshot(snapshot: BackendSnapshot, first: Boolean) {
         update { state ->
+            val nextCaps = snapshot.capabilities ?: state.capabilities
+            val rawOrder = snapshot.cleanOrder ?: state.cleanOrder
+            val safeOrder = if (nextCaps.routeOptions.isNotEmpty() && !nextCaps.supportsRoute(rawOrder)) {
+                CleanOrder.entries.firstOrNull { nextCaps.supportsRoute(it) } ?: rawOrder
+            } else {
+                rawOrder
+            }
             var next = state.copy(
+                capabilities = nextCaps,
                 robot = snapshot.robot ?: state.robot,
                 consumables = snapshot.consumables?.takeIf { it.isNotEmpty() } ?: state.consumables,
                 dock = snapshot.dock ?: state.dock,
@@ -226,7 +249,7 @@ class DreamineViewModel(
                 edgeCoverage = snapshot.edgeCoverage ?: state.edgeCoverage,
                 carpetBoost = snapshot.carpetBoost ?: state.carpetBoost,
                 obstacleAvoidance = snapshot.obstacleAvoidance ?: state.obstacleAvoidance,
-                cleanOrder = snapshot.cleanOrder ?: state.cleanOrder,
+                cleanOrder = safeOrder,
                 dndEnabled = snapshot.dndEnabled ?: state.dndEnabled,
                 dndStart = snapshot.dndStart ?: state.dndStart,
                 dndEnd = snapshot.dndEnd ?: state.dndEnd,
@@ -501,6 +524,10 @@ class DreamineViewModel(
     }
 
     fun setDndTimes(start: String, end: String) {
+        if (!_uiState.value.demoMode) {
+            message("DND hours are read-only in Home Assistant mode")
+            return
+        }
         update { it.copy(dndStart = start.trim(), dndEnd = end.trim()) }
         message("Do Not Disturb window saved")
     }
@@ -867,6 +894,19 @@ class DreamineViewModel(
     fun setStationMode(value: String) {
         update { it.copy(dock = it.dock.copy(stationMode = value)) }
         if (!_uiState.value.demoMode) sendCommand(BackendCommand.SetOption("stationMode", value))
+    }
+
+    fun setMopWashLevel(value: String) {
+        val canonical = value.trim().lowercase().replace(Regex("[\\s-]+"), "_")
+        update { it.copy(dock = it.dock.copy(mopWashLevel = canonical)) }
+        if (!_uiState.value.demoMode) sendCommand(BackendCommand.SetOption("mopWashLevel", value))
+    }
+
+    fun setSelfCleanArea(areaSqm: Int) {
+        val range = _uiState.value.capabilities.selfCleanAreaRange ?: (10..35)
+        val clamped = areaSqm.coerceIn(range)
+        update { it.copy(dock = it.dock.copy(selfCleanAreaSqm = clamped)) }
+        if (!_uiState.value.demoMode) sendCommand(BackendCommand.SetNumber("selfCleanArea", clamped.toFloat()))
     }
 
     fun stationAction(label: String, command: StationCommand? = null) {

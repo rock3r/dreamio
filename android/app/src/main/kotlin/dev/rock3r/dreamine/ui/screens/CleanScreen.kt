@@ -373,7 +373,7 @@ private fun SettingsCard(
                     InfoBanner(
                         "Automatic mode: " + listOfNotNull(
                             "suction ${state.suction.label.lowercase()}".takeIf { usesSuction },
-                            "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater },
+                            "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater && state.demoMode },
                             "mop ${state.mopHumidity.label.lowercase()}".takeIf { usesWater },
                         ).joinToString(" · "),
                         tone = BannerTone.Success,
@@ -386,7 +386,21 @@ private fun SettingsCard(
                     }
                     if (usesWater) {
                         SettingLabel("Water flow")
-                        OptionChips(WaterLevel.entries, state.waterLevel, onSetWater, { it.label })
+                        OptionChips(
+                            options = WaterLevel.entries,
+                            selected = state.waterLevel,
+                            onSelect = onSetWater,
+                            label = { it.label },
+                            enabled = state.demoMode,
+                        )
+                        if (!state.demoMode) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Not available in Home Assistant mode",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
                         SettingLabel("Mop humidity")
                         OptionChips(MopHumidity.entries, state.mopHumidity, onSetHumidity, { it.label })
@@ -396,11 +410,34 @@ private fun SettingsCard(
             }
         }
         SettingLabel("Clean passes")
-        OptionChips(listOf(1, 2), state.passes, onSetPasses, { if (it == 1) "1 pass" else "2 passes" })
+        val canSetPasses = passesEnabled(state.demoMode, state.cleanScope)
+        OptionChips(
+            options = listOf(1, 2),
+            selected = effectivePasses(state.demoMode, state.cleanScope, state.passes),
+            onSelect = onSetPasses,
+            label = { if (it == 1) "1 pass" else "2 passes" },
+            enabled = canSetPasses,
+        )
+        passesHint(state.demoMode, state.cleanScope)?.let { hint ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(12.dp))
-        SettingLabel("Route order")
-        OptionChips(CleanOrder.entries, state.cleanOrder, onSetOrder, { it.label })
-        Spacer(Modifier.height(6.dp))
+        val supportedRoutes = CleanOrder.entries.filter { state.capabilities.supportsRoute(it) }
+        if (supportedRoutes.isNotEmpty()) {
+            SettingLabel("Route order")
+            OptionChips(
+                options = supportedRoutes,
+                selected = state.cleanOrder.takeIf { it in supportedRoutes } ?: supportedRoutes.first(),
+                onSelect = onSetOrder,
+                label = { it.label },
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         ToggleRow(
             title = "Edge coverage",
             subtitle = "Extra pass along walls and skirting boards",
@@ -687,3 +724,13 @@ private fun formatDays(mask: Int): String {
         else -> labels.mapIndexedNotNull { i, l -> l.takeIf { (mask and (1 shl i)) != 0 } }.joinToString(", ")
     }
 }
+
+internal fun passesEnabled(demoMode: Boolean, scope: CleanScope): Boolean =
+    demoMode || scope == CleanScope.Rooms
+
+internal fun effectivePasses(demoMode: Boolean, scope: CleanScope, passes: Int): Int =
+    if (passesEnabled(demoMode, scope)) passes else 1
+
+internal fun passesHint(demoMode: Boolean, scope: CleanScope): String? =
+    if (passesEnabled(demoMode, scope)) null else "Passes apply to room cleaning in Home Assistant mode"
+

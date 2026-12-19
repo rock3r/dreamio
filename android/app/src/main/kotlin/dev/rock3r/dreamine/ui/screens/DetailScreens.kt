@@ -97,6 +97,8 @@ import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.Consumable
 import dev.rock3r.dreamine.model.DreamineUiState
 import dev.rock3r.dreamine.model.MapPoint
+import dev.rock3r.dreamine.model.OtaState
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.MapEditTool
@@ -146,6 +148,7 @@ private fun DetailScaffold(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -> Unit, showBack: Boolean = true) {
+    val caps = state.capabilities
     DetailScaffold("Dock & station", "Wash, dry, empty and refill settings", onBack, showBack) {
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -154,7 +157,14 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                     Text(state.robot.stationBusyLabel ?: "Idle on dock", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("Battery ${state.robot.batteryPercent}% · ${if (state.robot.isCharging) "charging" else "on battery"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                 }
-                Text("${state.dock.stationMode} mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                val modeBadge = when {
+                    caps.supportsStationMode -> "${state.dock.stationMode} mode"
+                    state.dock.mopWashLevel != null -> "${RobotCapabilities.mopWashLevelLabel(state.dock.mopWashLevel)} wash"
+                    else -> null
+                }
+                if (modeBadge != null) {
+                    Text(modeBadge, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                }
             }
             if (state.robot.stationBusyLabel != null) {
                 Spacer(Modifier.height(12.dp))
@@ -175,16 +185,20 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                 FilledTonalButton(onClick = { viewModel.stationAction("Washing mops", StationCommand.WashMops) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Wash mops") }
                 FilledTonalButton(onClick = { viewModel.stationAction("Emptying dust", StationCommand.EmptyDust) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Empty dust") }
                 FilledTonalButton(onClick = { viewModel.stationAction("Drying mops · ${state.dock.dryMinutes} min", StationCommand.DryMops) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Dry mops") }
-                FilledTonalButton(onClick = { viewModel.stationAction("Emptying waste water", StationCommand.EmptyWater) }, enabled = state.dock.dirtyWaterTank != "Not installed", modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Empty water") }
+                FilledTonalButton(
+                    onClick = { viewModel.stationAction("Emptying waste water", StationCommand.EmptyWater) },
+                    enabled = caps.supportsWaterTankDrain && state.dock.dirtyWaterTank != "Not installed",
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) { Text("Empty water") }
                 FilledTonalButton(onClick = { viewModel.stationAction("Self-cleaning base station", StationCommand.SelfClean) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Clean base") }
             }
         }
         DreamineCard {
             SectionHeader(title = "Tank & supplies", subtitle = "Live status reported by the dock")
-            InfoRow("Clean water tank", supplyStatus(state.dock.cleanWaterTank))
-            InfoRow("Dirty water tank", supplyStatus(state.dock.dirtyWaterTank))
-            InfoRow("Dust bag", supplyStatus(state.dock.dustBag))
-            InfoRow("Detergent", supplyStatus(state.dock.detergent))
+            InfoRow("Clean water tank", supplyStatus(if (caps.supportsTankStatus) state.dock.cleanWaterTank else "Not reported"))
+            InfoRow("Dirty water tank", supplyStatus(if (caps.supportsTankStatus) state.dock.dirtyWaterTank else "Not reported"))
+            InfoRow("Dust bag", supplyStatus(if (caps.supportsTankStatus) state.dock.dustBag else "Not reported"))
+            InfoRow("Detergent", supplyStatus(if (caps.supportsTankStatus) state.dock.detergent else "Not reported"))
             Spacer(Modifier.height(4.dp))
             Text(
                 "Tank and bag presence comes from the robot. Fill levels require a local broker connection.",
@@ -194,66 +208,124 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
         }
         DreamineCard {
             SectionHeader(title = "Automation", subtitle = "What the dock does after each task")
-            ToggleRow("Auto empty", "Empty the dustbin into the bag after a clean", state.dock.autoEmpty, viewModel::setAutoEmpty)
+            if (caps.autoEmptyModeOptions.isNotEmpty() || state.demoMode) {
+                ToggleRow("Auto empty", "Empty the dustbin into the bag after a clean", state.dock.autoEmpty, viewModel::setAutoEmpty)
+            }
             ToggleRow("Auto wash", "Wash the mop pads at the dock", state.dock.autoWash, viewModel::setAutoWash)
             ToggleRow("Auto dry", "Blow-dry the mop pads after washing", state.dock.autoDry, viewModel::setAutoDry)
-            ToggleRow("Dust bag drying", "Keep the dust bag compartment dry", state.dock.dustBagDrying, viewModel::setDustBagDrying)
-            ToggleRow("Auto refill", "Refill the water tank from the dock supply", state.dock.autoRefill, viewModel::setAutoRefill)
-            ToggleRow("Detergent added", "Mix detergent during mop washing", state.dock.detergentAdded, viewModel::setDetergentAdded)
-            ToggleRow("Hot water wash", "Use heated water for pad washing", state.dock.hotWaterWash, viewModel::setHotWaterWash)
-            ToggleRow("Silent dry", "Run drying quietly", state.dock.silentDry, viewModel::setSilentDry, enabled = state.dock.autoDry)
-        }
-        DreamineCard {
-            SectionHeader(title = "Station frequencies & mode", subtitle = "How often the dock empties, washes and dries")
-            SettingLabel("Auto-empty frequency")
-            OptionChips(
-                options = listOf("Off", "Standard", "High frequency", "Low frequency"),
-                selected = state.dock.emptyFrequency,
-                onSelect = viewModel::setEmptyFrequency,
-                label = { it },
-            )
-            Spacer(Modifier.height(12.dp))
-            SettingLabel("Mop wash frequency")
-            OptionChips(
-                options = listOf("By area", "By time", "By room"),
-                selected = state.dock.mopWashFrequency,
-                onSelect = viewModel::setMopWashFrequency,
-                label = { it },
-            )
-            Spacer(Modifier.height(12.dp))
-            SettingLabel("Station washing mode")
-            OptionChips(
-                options = listOf("Light", "Standard", "Deep"),
-                selected = state.dock.stationMode,
-                onSelect = viewModel::setStationMode,
-                label = { it },
-            )
-        }
-        DreamineCard {
-            SectionHeader(title = "Temperatures & timing", subtitle = "Dock cycle parameters")
-            if (state.dock.hotWaterWash) {
-                ValueSliderRow(
-                    title = "Wash temperature",
-                    valueLabel = "${state.dock.waterTemperatureC} °C",
-                    onDecrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC - 5) },
-                    onIncrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC + 5) },
-                    canDecrease = state.dock.waterTemperatureC > 40,
-                    canIncrease = state.dock.waterTemperatureC < 80,
-                )
-            } else {
-                InfoRow("Wash temperature", "Off · hot water wash disabled")
+            if (state.demoMode) {
+                ToggleRow("Dust bag drying", "Keep the dust bag compartment dry", state.dock.dustBagDrying, viewModel::setDustBagDrying)
             }
-            if (state.dock.autoDry) {
-                ValueSliderRow(
-                    title = "Dry duration",
-                    valueLabel = "${state.dock.dryMinutes} min",
-                    onDecrease = { viewModel.setDryMinutes(state.dock.dryMinutes - 10) },
-                    onIncrease = { viewModel.setDryMinutes(state.dock.dryMinutes + 10) },
-                    canDecrease = state.dock.dryMinutes > 60,
-                    canIncrease = state.dock.dryMinutes < 240,
-                )
-            } else {
-                InfoRow("Dry duration", "Off · auto dry disabled")
+            ToggleRow("Auto refill", "Refill the water tank from the dock supply", state.dock.autoRefill, viewModel::setAutoRefill)
+            if (caps.supportsDetergentMix) {
+                ToggleRow("Detergent added", "Mix detergent during mop washing", state.dock.detergentAdded, viewModel::setDetergentAdded)
+            }
+            if (caps.supportsWaterTemperature) {
+                ToggleRow("Hot water wash", "Use heated water for pad washing", state.dock.hotWaterWash, viewModel::setHotWaterWash)
+            }
+            if (caps.supportsSilentDry) {
+                ToggleRow("Silent dry", "Run drying quietly", state.dock.silentDry, viewModel::setSilentDry, enabled = state.dock.autoDry)
+            }
+        }
+        val showAutoEmptyFreq = caps.autoEmptyModeOptions.isNotEmpty()
+        val showMopWashFreq = caps.supportsMopWashFrequency
+        val selfCleanRange = if (!showMopWashFreq) caps.selfCleanAreaRange else null
+        val showStationMode = caps.supportsStationMode
+        val showMopWashLevel = caps.mopWashLevelOptions.isNotEmpty()
+        if (showAutoEmptyFreq || showMopWashFreq || selfCleanRange != null || showStationMode || showMopWashLevel) {
+            DreamineCard {
+                SectionHeader(title = "Station frequencies & mode", subtitle = "How often the dock empties, washes and dries")
+                var hasPrevious = false
+                if (showAutoEmptyFreq) {
+                    val emptyLabels = caps.autoEmptyModeOptions.map { RobotCapabilities.autoEmptyModeLabel(it) }
+                    SettingLabel("Auto-empty frequency")
+                    OptionChips(
+                        options = emptyLabels,
+                        selected = state.dock.emptyFrequency,
+                        onSelect = viewModel::setEmptyFrequency,
+                        label = { it },
+                    )
+                    hasPrevious = true
+                }
+                if (showMopWashFreq) {
+                    if (hasPrevious) Spacer(Modifier.height(12.dp))
+                    SettingLabel("Mop wash frequency")
+                    OptionChips(
+                        options = listOf("By area", "By time", "By room"),
+                        selected = state.dock.mopWashFrequency,
+                        onSelect = viewModel::setMopWashFrequency,
+                        label = { it },
+                    )
+                    hasPrevious = true
+                } else if (selfCleanRange != null) {
+                    if (hasPrevious) Spacer(Modifier.height(12.dp))
+                    val area = (state.dock.selfCleanAreaSqm ?: 20).coerceIn(selfCleanRange)
+                    ValueSliderRow(
+                        title = "Self-clean area",
+                        valueLabel = "$area m²",
+                        onDecrease = { viewModel.setSelfCleanArea((area - 5).coerceAtLeast(selfCleanRange.first)) },
+                        onIncrease = { viewModel.setSelfCleanArea((area + 5).coerceAtMost(selfCleanRange.last)) },
+                        canDecrease = area > selfCleanRange.first,
+                        canIncrease = area < selfCleanRange.last,
+                    )
+                    hasPrevious = true
+                }
+                if (showStationMode) {
+                    if (hasPrevious) Spacer(Modifier.height(12.dp))
+                    SettingLabel("Station washing mode")
+                    OptionChips(
+                        options = listOf("Light", "Standard", "Deep"),
+                        selected = state.dock.stationMode,
+                        onSelect = viewModel::setStationMode,
+                        label = { it },
+                    )
+                    hasPrevious = true
+                }
+                if (showMopWashLevel) {
+                    if (hasPrevious) Spacer(Modifier.height(12.dp))
+                    SettingLabel("Mop wash level")
+                    OptionChips(
+                        options = caps.mopWashLevelOptions,
+                        selected = state.dock.mopWashLevel ?: caps.mopWashLevelOptions.first(),
+                        onSelect = viewModel::setMopWashLevel,
+                        label = { RobotCapabilities.mopWashLevelLabel(it) },
+                    )
+                }
+            }
+        }
+        val showWaterTemp = caps.supportsWaterTemperature
+        val showDryingTime = caps.dryingTimeOptions.isNotEmpty()
+        if (showWaterTemp || showDryingTime) {
+            DreamineCard {
+                SectionHeader(title = "Temperatures & timing", subtitle = "Dock cycle parameters")
+                if (showWaterTemp) {
+                    if (state.dock.hotWaterWash) {
+                        ValueSliderRow(
+                            title = "Wash temperature",
+                            valueLabel = "${state.dock.waterTemperatureC} °C",
+                            onDecrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC - 5) },
+                            onIncrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC + 5) },
+                            canDecrease = state.dock.waterTemperatureC > 40,
+                            canIncrease = state.dock.waterTemperatureC < 80,
+                        )
+                    } else {
+                        InfoRow("Wash temperature", "Off · hot water wash disabled")
+                    }
+                }
+                if (showDryingTime) {
+                    if (state.dock.autoDry) {
+                        ValueSliderRow(
+                            title = "Dry duration",
+                            valueLabel = "${state.dock.dryMinutes} min",
+                            onDecrease = { viewModel.setDryMinutes(state.dock.dryMinutes - 10) },
+                            onIncrease = { viewModel.setDryMinutes(state.dock.dryMinutes + 10) },
+                            canDecrease = state.dock.dryMinutes > 60,
+                            canIncrease = state.dock.dryMinutes < 240,
+                        )
+                    } else {
+                        InfoRow("Dry duration", "Off · auto dry disabled")
+                    }
+                }
             }
         }
     }
@@ -787,10 +859,18 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
         DreamineCard {
             SectionHeader(title = "Do Not Disturb", subtitle = "Quiet hours · ${state.dndStart}–${state.dndEnd}")
             ToggleRow("Quiet hours", "Mute prompts and reduce dock noise", state.dndEnabled, viewModel::setDnd)
-            OutlinedButton(
-                onClick = { startDraft = state.dndStart; endDraft = state.dndEnd; showDndDialog = true },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) { Text("Edit hours") }
+            if (state.demoMode) {
+                OutlinedButton(
+                    onClick = { startDraft = state.dndStart; endDraft = state.dndEnd; showDndDialog = true },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) { Text("Edit hours") }
+            } else {
+                Text(
+                    "DND hours are read-only in Home Assistant mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         DreamineCard {
             SectionHeader(title = "Safety & behavior")
@@ -809,14 +889,17 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
                 canIncrease = state.volume < 100,
             )
         }
-        DreamineCard {
-            SectionHeader(title = "Carpet policy", subtitle = "Default behavior on detected carpets")
-            OptionChips(
-                options = listOf("Avoidance", "Adaptation", "Remove mop", "Ignore", "Cross"),
-                selected = state.carpetPolicy,
-                onSelect = viewModel::setCarpetPolicy,
-                label = { it },
-            )
+        val carpetOptions = state.capabilities.carpetCleaningOptions.map { RobotCapabilities.carpetPolicyLabel(it) }
+        if (carpetOptions.isNotEmpty()) {
+            DreamineCard {
+                SectionHeader(title = "Carpet policy", subtitle = "Default behavior on detected carpets")
+                OptionChips(
+                    options = carpetOptions,
+                    selected = state.carpetPolicy,
+                    onSelect = viewModel::setCarpetPolicy,
+                    label = { it },
+                )
+            }
         }
     }
 }
@@ -828,8 +911,13 @@ fun HistoryScreen(state: DreamineUiState, onBack: () -> Unit, showBack: Boolean 
     DetailScaffold("Cleaning history", "Recent runs and recorded totals", onBack, showBack) {
         if (state.history.isEmpty()) {
             DreamineCard {
-                SectionHeader(title = "No runs yet", subtitle = "Complete a clean to see it here")
-                Text("History appears once a cleaning task finishes and the robot syncs its map.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!state.demoMode && !state.capabilities.hasCleaningHistory) {
+                    SectionHeader(title = "Not reported", subtitle = "Cleaning history sensor is not exposed by Home Assistant")
+                    Text("Expose sensor.*_cleaning_history in the Home Assistant integration to see recent runs here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    SectionHeader(title = "No runs yet", subtitle = "Complete a clean to see it here")
+                    Text("History appears once a cleaning task finishes and the robot syncs its map.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         } else {
             val totalArea = state.history.sumOf { it.areaSqM.toDouble() }.toFloat()
@@ -1064,5 +1152,14 @@ private fun SettingLabel(text: String) {
     Spacer(Modifier.height(6.dp))
 }
 
-private fun supplyStatus(value: String): String =
-    if (value.equals("Installed", ignoreCase = true)) "Detected · level unknown" else value
+internal fun supplyStatus(value: String): String = when {
+    value.equals("Installed", ignoreCase = true) -> "Detected · level unknown"
+    value.equals("Not reported", ignoreCase = true) || value.isBlank() -> "Not reported by integration"
+    else -> value
+}
+
+internal fun otaSummaryLabel(ota: OtaState): String = when {
+    ota.hasUpdate -> "Update available · ${ota.latestVersion}"
+    !ota.hasChecked -> "Firmware ${ota.currentVersion} · not checked"
+    else -> "Up to date · ${ota.currentVersion}"
+}
