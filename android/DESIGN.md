@@ -1,6 +1,6 @@
 # DESIGN.md — Dreamine
 
-Material 3 Expressive local-first control surface for a Dreame X50 Ultra Complete.
+Material 3 Expressive local-first control surface for supported Dreame robot vacuums and docks.
 
 ## Colour
 - Dynamic colour on Android 12+; fallback brand palette: teal primary (`#006A66`), mint container (`#9CF2ED`), coral tertiary (`#B3543A`).

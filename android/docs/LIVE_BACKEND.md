@@ -1,6 +1,10 @@
 # Live Home Assistant backend
 
-Dreamine can optionally connect to a local Home Assistant REST API to test against a real robot before switching it to a local broker. This is a bridge for evaluation; the default and private mode is Demo.
+Dreamine can optionally connect to a local Home Assistant REST API (behind the [`dreame_vacuum`](https://github.com/tasshack/dreame-vacuum) custom integration) to control and evaluate a real robot before switching it to a local broker. The default and private mode is Demo.
+
+Target robot profiles:
+- **Dreame L20 Ultra** (`dreame.vacuum.r2394a`) — measured HA entity profile (`dreame_vacuum` v2.0.3)
+- **Dreame X50 Ultra Complete** (`dreame.vacuum.r2538z`) — original target; live profile covered by a synthetic fixture
 
 ## Setup
 
@@ -11,22 +15,31 @@ Dreamine can optionally connect to a local Home Assistant REST API to test again
    - **Long-lived access token**
    - **Vacuum entity** — e.g. `vacuum.robot_vacuum`
    - **Map camera entity** — e.g. `camera.robot_map`
-4. Tap **Connect & test**. Configuration is saved in the app's private SharedPreferences and polled every 2 seconds.
-5. **Use demo** returns to fictional local state at any time.
+4. Tap **Connect & test**. Dreamine validates `/api/`, `GET /api/states/<vacuum_entity>`, and `GET /api/states/<camera_entity>` before entering live mode so mistyped entity IDs fail immediately with a clear error instead of silently connecting. Configuration is saved in private SharedPreferences and polled every 2 seconds.
+5. **Use demo** returns to deterministic local demo state at any time.
 
 LAN cleartext HTTP is permitted (`usesCleartextTraffic`) for local testing; HTTPS URLs also work. Do not share your access token.
 
+## Capability-driven architecture & Home Assistant REST traps
+
+The official vendor app does not bundle per-model capability tables in its client binary; it renders cloud `featureCode`/`property` metadata and per-model web bundles. Home Assistant's `/api/states` REST API does not expose those flags or the device-registry `model_id`, but `dreame_vacuum` creates only the entities supported by the connected robot and populates each `select.*` entity's `attributes.options` list.
+
+Dreamine's live layer (`HaStates`, `RobotProfileParser`, `HaSnapshotParser`, `HaCommandPlanner`) enforces three rules measured against Home Assistant REST:
+
+1. **HTTP 200 silent no-op trap**: calling `POST /api/services/<domain>/<service>` with a non-existent `entity_id` returns **HTTP 200 `[]`** in Home Assistant without changing anything. `HaCommandPlanner` checks entity existence in `HaStates` *before* every network call and fails explicitly (`BackendUnavailableException`) if the robot does not expose that entity.
+2. **HTTP 400 invalid option trap**: calling `select.select_option` with an option absent from `attributes.options` returns **HTTP 400**. `HaCommandPlanner` canonicalizes options and validates them against the entity's live `attributes.options` before sending, without silent fallbacks (such as defaulting unknown carpet policies to `remove_mop`).
+3. **Existence vs. availability**: entities that exist in `/api/states` with `state: "unavailable"` or `"unknown"` (for example `button.*_reset_filter` at 100% life or `button.*_water_tank_draining` while idle) still count as present capabilities, whereas `select.*` option lists are read only when the entity state is valid (falling back to normalized `vacuum` `*_list` attributes if needed).
+
 ## What works live
 
-- Robot state, battery, activity, progress, current room, stations status, fault state, firmware version and history.
-- Real map image from the map camera entity (if available), room bounds, robot/dock position, and room/grid metadata exposed in camera attributes.
-- Commands through standard Home Assistant services:
-  - Whole-home/room start, pause, resume, dock and locate.
-  - Cleaning mode, suction, mop humidity, CleanGenius, carpet boost, obstacle avoidance and route.
-  - DND, child lock, voice assistant, volume, auto-resume and carpet policy.
-  - Dock automation switches, wash temperature, drying time, station mode and frequencies.
-  - Consumable resets and station wash/empty/dry/self-clean actions.
-- Consumables, cleaning history, firmware metadata and capability states when reported by the Home Assistant integration.
+- Robot state, normalized friendly name, battery, charging status (preferring `sensor.*_charging_status` over `binary_sensor.*_charging_state`), activity, progress, current room, station cycle status, localized fault descriptions (when `sensor.*_error != no_error`), firmware version, and real cleaning history from `sensor.*_cleaning_history`.
+- Local vector map from `/api/camera_map_data_proxy/<map camera>` (falling back to the map camera PNG cached by `camera.attributes.updated_at` + `entity_picture`, avoiding ~160 KB / ~2 s re-downloads on unchanged polls), saved map name resolution from `vacuum.attributes.maps` (`saved_map_id` / `map_id` / `frame_id`), room bounds, robot/dock position, and MDI icon + English/Italian room and furniture classification.
+- Capability-gated commands through Home Assistant services:
+  - Whole-home (`vacuum.start`) and room-segment cleaning (`dreame_vacuum.vacuum_clean_segment` with `segments` and `repeats`), pause, resume, dock, and locate.
+  - Cleaning mode, suction, mop humidity, CleanGenius, carpet boost, obstacle avoidance, floor-direction/edge cleaning, and supported cleaning routes.
+  - DND switch, child lock, voice assistant, prompt volume, auto-resume, and model-supported carpet policies (including `vacuum_and_mop`).
+  - Dock switches and parameters exposed by the model: auto-empty mode, drying time, mop wash level (`select.*_mop_wash_level`), self-clean area (`number.*_self_clean_area`), or X50-class hot-water temperature, washing mode, silent drying, and detergent mixing when present.
+  - Consumable wear percentages and resets for all reported parts (`main_brush`, `side_brush`, `filter`, `sensor_dirty`, `mop_pad`, `silver_ion`, `detergent`, plus `wheel_dirty` and `scale_inhibitor` where exposed) and station actions (`self_clean`, `start_auto_empty`, `manual_drying`, `base_station_cleaning`, `empty_water_tank` / `water_tank_draining`).
 
 ## Local vector map
 
@@ -39,14 +52,29 @@ LAN cleartext HTTP is permitted (`usesCleartextTraffic`) for local testing; HTTP
 - Home Assistant can expose some entities as `unavailable` (on the test X50, `select.*_cleaning_mode`, suction, humidity and route selectors are unavailable even though their attributes are readable). Dreamine shows cleaning type as read-only with a clear subtitle when its select entity is unavailable and refuses to send a no-op command.
 - Commands to unavailable entities return a visible failure message instead of optimistically appearing to succeed and then reverting on the next poll.
 
-## Known differences in live mode
+## Robot capability differences (L20 Ultra `dreame.vacuum.r2394a` example)
 
-- Zone/Spot clean and local map markups need the future local-broker implementation; live edits stay on-device.
-- Schedule add/edit/delete is local until a local broker is connected.
-- Wi-Fi scanning/signal map and Matter pairing are not exposed by Home Assistant REST; the app shows an explicit unavailable state instead of demo values.
-- OTA checking is informational only; installing updates is not triggered.
-- `Stop cycle` on the dock screen is a local/optimistic control in Home Assistant mode where no stop service exists.
-- The integration must expose compatible entity IDs and attributes; unavailable entities are gracefully skipped.
+| Area | X50-style assumption | L20 Ultra (`dreame_vacuum` v2.0.3) reality | Dreamine live behavior |
+|---|---|---|---|
+| Hot water / station wash | `select.*_water_temperature`, `select.*_washing_mode` | Absent; exposes `select.*_mop_wash_level` (`deep`, `daily`, `water_saving`) | Hides hot-water toggle/temperature and station mode; shows **Mop wash level** chips |
+| Wash frequency | `select.*_self_clean_frequency` | Absent; exposes `number.*_self_clean_area` (`10..35 m²`) | Hides frequency chips; shows **Self-clean area** stepper (`10..35 m²`) |
+| Silent dry & detergent mix | `switch.*_silent_drying`, `switch.*_mop_washing_with_detergent` | Absent | Toggles hidden and rejected by planner |
+| Tank & bag presence sensors | `sensor.*_{clean_water_tank,dirty_water_tank,dust_bag,detergent}_status` | Absent | Shows **Not reported by integration** (never fabricated `Installed`) |
+| Water tank drain action | `button.*_empty_water_tank` | Absent; exposes `button.*_water_tank_draining` | Maps `Empty water` to `button.*_water_tank_draining` |
+| Consumables & resets | 6 parts including `wheel_dirty` and `scale_inhibitor` | Exposes 7 parts: `main_brush`, `side_brush`, `filter`, `sensor_dirty`, `mop_pad`, `silver_ion`, `detergent` (+ matching `button.*_reset_*`) | Displays only the 7 reported consumables and wires `MopPad`, `SilverIon`, and `Detergent` resets |
+| Route order | `quick`, `standard`, `intensive` | `select.*_cleaning_route` options: `quick`, `standard` | Shows **Room by room** and **Efficient** only; hides/rejects **Edges first** |
+| Carpet policy | `avoidance`, `adaptation`, `remove_mop`, `ignore`, `cross` | `select.*_carpet_cleaning` options: `avoidance`, `adaptation`, `remove_mop`, `vacuum_and_mop`, `ignore` | Dynamically renders **Vacuum and mop** and hides unsupported **Cross** |
+| Cleaning history | `camera.attributes.cleaning_history_picture` | `sensor.*_cleaning_history` attributes keyed by run date | Parses timestamp-sorted runs (up to 12) with real duration, area (`m²`), mode, and interrupt reason |
+
+## Known limitations in live mode
+
+- **Model identity via REST**: Home Assistant `/api/states` omits WebSocket device-registry fields (`model_id`, serial, `sw_version`). `DeviceInfo.model` displays `"Not exposed by Home Assistant REST"` and firmware shows `sensor.*_firmware_version`.
+- **Clean passes & water flow**: **Clean passes** is disabled with an explicit hint while **Whole home** is selected in Home Assistant mode (`vacuum.start` does not take `repeats`); in **Rooms** scope it updates local run setup without sending empty segment calls and applies as `repeats` on the next room clean. **Water flow** is disabled in Home Assistant mode with an explicit note because moisture is controlled via **Mop humidity**.
+- **Read-only live schedules & DND hours**: DND quiet-hour timestamps (`time.*_dnd_start` / `time.*_dnd_end`) and cleaning schedules are displayed live from Home Assistant, while write-back is not enabled in this REST bridge.
+- **Zone/Spot & map markups**: live Zone/Spot clean (`vacuum_clean_zone` / `vacuum_clean_spot`) and map-edit write-back are deferred to a follow-up milestone; map edits remain on-device.
+- **Localization**: `camera.*` attributes report localized furniture labels (e.g. Italian `"Divano"`, `"Comodino"`) and user-named rooms. Dreamine matches MDI room icons and English/Italian keywords, falling back to generic `Room` / `Table` kinds for other Home Assistant languages.
+- **Polling payload**: `/api/states` transfers the full Home Assistant state list (~1 MB every 2 s on ~2,100 entities). No extra per-poll fetches are performed when the map `updated_at` stamp is unchanged; WebSocket state subscriptions are planned.
+- **Wi-Fi, Matter & OTA**: Wi-Fi scanning/heatmap and Matter pairing are not exposed over Home Assistant REST; OTA checking remains informational.
 
 ## Future local broker
 

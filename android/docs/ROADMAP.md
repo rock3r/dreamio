@@ -4,11 +4,18 @@
 
 - Material 3 Expressive Android app with adaptive navigation (bottom bar / rail), Navigation 3 list-detail and edge-to-edge safe-drawing insets.
 - Demo mode with fictional data covering home, map, clean, schedules, robot preferences, dock, consumables, OTA metadata, Wi-Fi, Matter, find robot, history and device info.
-- Optional live Home Assistant REST bridge with polling, optimistic commands, connection states and a persisted configuration screen.
+- Optional live Home Assistant REST bridge with capability-driven entity/option detection (L20 Ultra `dreame.vacuum.r2394a` measured HA entity profile on `dreame_vacuum` v2.0.3; X50 Ultra Complete `dreame.vacuum.r2538z` original target, live profile covered by a synthetic fixture), command planning, polling, connection validation and persisted configuration.
 - Interactive map with rooms, robot/dock, path, no-go/no-mop, carpets, walls, furniture, zone/spot, undo, backups, map management and accessible placement actions.
 - Full cleaning setup, sticky run bar, schedules CRUD (local), household preferences, dock controls, consumables and history.
 - UX sweep and polish wave: clearer status truth, live/demo separation, readable maps and labels, safety confirmations, adaptive wide layouts and accessibility semantics.
-- Unit test suite covering state invariants, calculations, live snapshot/command handling and reset behavior.
+- Unit test suite covering state invariants, capability/snapshot parsing, command planning, transport caching and reset behavior.
+
+## Next: Home Assistant live enhancements
+
+- Live Zone and Spot cleaning via `dreame_vacuum.vacuum_clean_zone` and `dreame_vacuum.vacuum_clean_spot` with inverse map-coordinate conversion.
+- Additional model-specific controls exposed by `dreame_vacuum`: `select.*_mop_pad_swing`, `select.*_auto_recleaning` / `auto_rewashing`, `select.*_map_rotation`, `select.*_voice_assistant_language`, and DND `time.set_value` write-back.
+- Map-edit write-back over Home Assistant (`dreame_vacuum.vacuum_set_*` services).
+- Home Assistant WebSocket push subscriptions and device-registry lookup (`model_id`, `sw_version`) to replace full `/api/states` polling.
 
 ## Next: local broker
 

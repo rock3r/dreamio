@@ -4,7 +4,7 @@
 Android (Jetpack Compose). Phone first; foldables, tablets and windowed/resizable windows supported. Material 3 Expressive.
 
 ## Users
-Owners of a Dreame X50 Ultra Complete (`dreame.vacuum.r2538z`) who want to run the robot from a local broker without the vendor cloud or the official app. Primary use is at home on the LAN, on a phone or tablet, with occasional dock-side checks.
+Owners of supported Dreame robot vacuums (such as Dreame X50 Ultra Complete `dreame.vacuum.r2538z` and Dreame L20 Ultra `dreame.vacuum.r2394a` via the `dreame_vacuum` Home Assistant integration) who want to run the robot from a local control surface without depending on the vendor cloud or the official app. Primary use is at home on the LAN, on a phone or tablet, with occasional dock-side checks.
 
 ## Product Purpose
 Dreamine is the local-first control surface for the vacuum: live status, interactive maps and map management, cleaning type/scope setup, cleaning settings, consumables, dock/station settings, OTA management, Wi-Fi management with a Wi-Fi map, Matter integration status/pairing, Find Robot and device information. It succeeds when the owner can detach from the vendor app entirely except for fetching OTA images.
@@ -19,7 +19,7 @@ Home Wi-Fi LAN; robot on its dock or cleaning; local broker (MOVA Local compatib
 - Interactive map: pan/zoom, room selection, live robot marker/path, saved maps and floors, rename, backup/restore, map edit modes (no-go zones, walls, carpets, furniture), undo.
 - Cleaning: type (vacuum, mop, sweep+mop, mop after sweep), scope (whole home, selected rooms, zone, spot), room selection, suction/water/mop humidity, passes, route/order, CleanGenius, start/pause/dock.
 - Status & consumables: battery, task progress, dock state, consumable wear percentages and resets.
-- Dock/station settings, cleaning settings and schedules.
+- Dock/station settings, cleaning settings and schedules; in live Home Assistant mode, controls, options and consumables are capability-driven from the entities and options actually exposed by the robot, leaving unreported telemetry explicitly marked as not reported rather than inventing defaults.
 - OTA: local-sidecar status, current/latest firmware, check-for-update metadata, cache state; no update install is triggered from this milestone.
 - Wi-Fi management: connected AP, IP/MAC/RSSI, saved networks, Wi-Fi signal map.
 - Matter: status and pairing-code surface when available through the local bridge; clearly labelled if unavailable.
@@ -32,7 +32,7 @@ Home Wi-Fi LAN; robot on its dock or cleaning; local broker (MOVA Local compatib
 Material 3 Expressive. Adaptive, smooth, with deliberate motion. Use the `rock3r/android-ux-skills` rules for motion and adaptive quality.
 
 ## Evidence on Hand
-- Public product capabilities for the Dreame X50 Ultra Complete family and the MOVA Local add-on protocol.
+- Measured HA entity profile (`dreame_vacuum` v2.0.3) for Dreame L20 Ultra (`dreame.vacuum.r2394a`), Dreame X50 Ultra Complete (`dreame.vacuum.r2538z`, original target; live profile covered by a synthetic fixture), and the MOVA Local add-on protocol.
 - The visual identity is Material 3 Expressive with dynamic colour and a custom map illustration system.
 
 ## Product Principles
