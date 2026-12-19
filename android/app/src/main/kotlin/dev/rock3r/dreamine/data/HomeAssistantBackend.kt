@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import dev.rock3r.dreamine.model.BackendConfig
+import dev.rock3r.dreamine.model.MapGeometry
+import dev.rock3r.dreamine.model.MapRect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -42,6 +44,10 @@ class HomeAssistantBackend internal constructor(
     @Volatile
     private var cachedRawMap: ParsedRawMap? = null
     private val statesCache = AtomicReference<StatesCache?>(null)
+    @Volatile
+    private var lastGeometry: MapGeometry? = null
+    @Volatile
+    private var lastDeletedCarpets: List<MapRect> = emptyList()
 
     override suspend fun testConnection(config: BackendConfig) {
         withContext(Dispatchers.IO) {
@@ -95,6 +101,8 @@ class HomeAssistantBackend internal constructor(
             cameraEntity = camera,
             rawMap = rawMap,
         )
+        lastGeometry = snapshot.map?.geometry
+        lastDeletedCarpets = rawMap?.deletedCarpets ?: emptyList()
         // Prefer our own vector map when raw geometry is available; only fetch the HA camera bitmap as a fallback.
         val image = if (snapshot.map?.geometry == null) loadMapImage(config, states, camera) else null
         snapshot.copy(mapImage = image)
@@ -188,7 +196,14 @@ class HomeAssistantBackend internal constructor(
                 }
             }
             val caps = RobotProfileParser.capabilities(states, vacuum)
-            when (val plan = HaCommandPlanner.plan(states, vacuum, caps, command)) {
+            when (val plan = HaCommandPlanner.plan(
+                states = states,
+                vacuum = vacuum,
+                caps = caps,
+                command = command,
+                geometry = lastGeometry,
+                deletedCarpets = lastDeletedCarpets,
+            )) {
                 is HaPlan.Call -> {
                     val entity = plan.call.body.optString("entity_id")
                     if (entity.isNotBlank() && !states.isAvailable(entity)) {

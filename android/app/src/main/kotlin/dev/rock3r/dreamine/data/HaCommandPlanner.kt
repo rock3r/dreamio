@@ -1,11 +1,17 @@
 package dev.rock3r.dreamine.data
 
+import dev.rock3r.dreamine.model.CarpetZone
 import dev.rock3r.dreamine.model.CleanScope
 import dev.rock3r.dreamine.model.CleanType
+import dev.rock3r.dreamine.model.FurnitureItem
+import dev.rock3r.dreamine.model.FurnitureKind
+import dev.rock3r.dreamine.model.MapGeometry
+import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.MopHumidity
 import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.SuctionLevel
+import dev.rock3r.dreamine.model.WallSegment
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -28,6 +34,8 @@ internal object HaCommandPlanner {
         vacuum: String,
         caps: RobotCapabilities,
         command: BackendCommand,
+        geometry: MapGeometry? = null,
+        deletedCarpets: List<MapRect> = emptyList(),
     ): HaPlan {
         val s = haEntitySuffix(vacuum)
         return when (command) {
@@ -97,7 +105,174 @@ internal object HaCommandPlanner {
                 buttonCall(states, "button.${s}_${spec.resetButtonSuffix}", "reset ${spec.name.lowercase()}")
             }
             is BackendCommand.StationAction -> planStationAction(states, s, command.command)
+            is BackendCommand.SetRestrictedZones -> planRestrictedZones(states, vacuum, geometry, command)
+            is BackendCommand.SetCarpets -> planCarpets(states, vacuum, geometry, command.carpets, deletedCarpets)
+            is BackendCommand.SetFurnitures -> planFurnitures(states, vacuum, geometry, command.furnitures)
+            is BackendCommand.RenameRoom -> vacuumMapService(
+                states, vacuum, "vacuum_rename_segment",
+                JSONObject().put("segment_id", command.roomId).put("segment_name", command.name),
+            )
+            is BackendCommand.RenameMap -> vacuumMapService(
+                states, vacuum, "vacuum_rename_map",
+                JSONObject().put("map_id", command.mapId).put("map_name", command.name),
+            )
+            is BackendCommand.DeleteMap -> vacuumMapService(
+                states, vacuum, "vacuum_delete_map", JSONObject().put("map_id", command.mapId),
+            )
+            is BackendCommand.BackupMap -> vacuumMapService(
+                states, vacuum, "vacuum_backup_map", JSONObject().put("map_id", command.mapId),
+            )
+            is BackendCommand.SetRoomOrder -> {
+                val sequence = JSONArray()
+                command.roomIds.forEach { sequence.put(it) }
+                vacuumMapService(
+                    states, vacuum, "vacuum_set_cleaning_sequence",
+                    JSONObject().put("cleaning_sequence", sequence),
+                )
+            }
         }
+    }
+
+    private fun vacuumMapService(states: HaStates, vacuum: String, service: String, data: JSONObject): HaPlan {
+        if (!states.exists(vacuum)) {
+            return HaPlan.Unsupported("Vacuum entity $vacuum not found in Home Assistant")
+        }
+        data.put("entity_id", vacuum)
+        return HaPlan.Call(HaServiceCall("dreame_vacuum", service, data))
+    }
+
+    private fun planRestrictedZones(
+        states: HaStates,
+        vacuum: String,
+        geometry: MapGeometry?,
+        command: BackendCommand.SetRestrictedZones,
+    ): HaPlan {
+        if (geometry == null) {
+            return HaPlan.Unsupported("Map geometry is not ready yet · wait for the live map to load")
+        }
+        val walls = JSONArray()
+        command.walls.forEach { walls.put(geometry.wallArray(it)) }
+        val zones = JSONArray()
+        command.noGoZones.forEach { zones.put(geometry.rectArray(it)) }
+        val noMops = JSONArray()
+        command.noMopZones.forEach { noMops.put(geometry.rectArray(it)) }
+        return vacuumMapService(
+            states, vacuum, "vacuum_set_restricted_zone",
+            JSONObject().put("walls", walls).put("zones", zones).put("no_mops", noMops),
+        )
+    }
+
+    private fun planCarpets(
+        states: HaStates,
+        vacuum: String,
+        geometry: MapGeometry?,
+        carpets: List<CarpetZone>,
+        deletedCarpets: List<MapRect>,
+    ): HaPlan {
+        if (geometry == null) {
+            return HaPlan.Unsupported("Map geometry is not ready yet · wait for the live map to load")
+        }
+        val payload = JSONArray()
+        carpets.forEach { carpet ->
+            val rect = geometry.rectArray(carpet.rect)
+            // All entries share the 7-field shape expected by vacuum_set_carpet_area.
+            payload.put(
+                JSONArray()
+                    .put(rect.getInt(0)).put(rect.getInt(1))
+                    .put(rect.getInt(2)).put(rect.getInt(3))
+                    .put(carpet.haId ?: -1)
+                    .put(0)
+                    .put(carpet.carpetType),
+            )
+        }
+        val deleted = JSONArray()
+        deletedCarpets.forEach { deleted.put(geometry.rectArray(it)) }
+        return vacuumMapService(
+            states, vacuum, "vacuum_set_carpet_area",
+            JSONObject().put("carpets", payload).put("deleted_carpets", deleted),
+        )
+    }
+
+    private fun planFurnitures(
+        states: HaStates,
+        vacuum: String,
+        geometry: MapGeometry?,
+        furniture: List<FurnitureItem>,
+    ): HaPlan {
+        if (geometry == null) {
+            return HaPlan.Unsupported("Map geometry is not ready yet · wait for the live map to load")
+        }
+        val payload = JSONArray()
+        furniture.forEach { item ->
+            val defaults = furnitureDefaults(item.kind)
+            val x = item.rawXMm ?: geometry.worldX(item.point.x).roundToInt()
+            val y = item.rawYMm ?: geometry.worldY(item.point.y).roundToInt()
+            val isNew = item.rawFurnitureId == null
+            payload.put(
+                JSONArray()
+                    .put(item.rawFurnitureId ?: -1)
+                    .put(item.rawTypeCode ?: furnitureTypeCode(item.kind))
+                    .put(item.roomId.takeIf { it > 0 } ?: (geometry.segmentAt(item.point.x, item.point.y) ?: 0))
+                    .put(item.widthMm.takeIf { it > 0 } ?: defaults.first)
+                    .put(item.heightMm.takeIf { it > 0 } ?: defaults.second)
+                    .put(x)
+                    .put(y)
+                    .put(item.angleDeg.roundToInt())
+                    .put(item.scale.takeIf { it > 0f } ?: 1f)
+                    .put(if (isNew) 1 else item.editType)
+                    .put(if (isNew) 1 else item.modified),
+            )
+        }
+        return vacuumMapService(
+            states, vacuum, "vacuum_set_furniture",
+            JSONObject().put("furnitures", payload),
+        )
+    }
+
+    private fun MapGeometry.worldX(xNorm: Float): Float =
+        gridOriginX + xNorm * gridWidth * gridSizeMm
+
+    private fun MapGeometry.worldY(yNorm: Float): Float =
+        gridOriginY + (1f - yNorm) * gridHeight * gridSizeMm
+
+    private fun MapGeometry.rectArray(rect: MapRect): JSONArray {
+        val xA = worldX(rect.left)
+        val xB = worldX(rect.right)
+        val yA = worldY(rect.top)
+        val yB = worldY(rect.bottom)
+        return JSONArray()
+            .put(minOf(xA, xB).roundToInt())
+            .put(minOf(yA, yB).roundToInt())
+            .put(maxOf(xA, xB).roundToInt())
+            .put(maxOf(yA, yB).roundToInt())
+    }
+
+    private fun MapGeometry.wallArray(wall: WallSegment): JSONArray = JSONArray()
+        .put(worldX(wall.start.x).roundToInt())
+        .put(worldY(wall.start.y).roundToInt())
+        .put(worldX(wall.end.x).roundToInt())
+        .put(worldY(wall.end.y).roundToInt())
+
+    private fun furnitureTypeCode(kind: FurnitureKind): Int = when (kind) {
+        FurnitureKind.Sofa -> 4
+        FurnitureKind.Table -> 6
+        FurnitureKind.Bed -> 2
+        FurnitureKind.Desk -> 26
+        FurnitureKind.Chair -> 3
+        FurnitureKind.Plant -> 22
+        FurnitureKind.Cabinet -> 21
+        FurnitureKind.Tv -> 18
+    }
+
+    private fun furnitureDefaults(kind: FurnitureKind): Pair<Int, Int> = when (kind) {
+        FurnitureKind.Sofa -> 1600 to 800
+        FurnitureKind.Table -> 1000 to 1000
+        FurnitureKind.Bed -> 2000 to 1800
+        FurnitureKind.Desk -> 1400 to 700
+        FurnitureKind.Chair -> 600 to 600
+        FurnitureKind.Plant -> 500 to 500
+        FurnitureKind.Cabinet -> 1000 to 450
+        FurnitureKind.Tv -> 1600 to 400
     }
 
     private fun planStartCleaning(

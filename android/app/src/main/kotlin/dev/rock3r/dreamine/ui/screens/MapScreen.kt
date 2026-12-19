@@ -146,7 +146,7 @@ fun MapScreen(
                             viewModel.setMapEditTool(MapEditTool.None)
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text(if (state.demoMode) "Done editing map" else "Done with local markups") }
+                    ) { Text("Done") }
                 } else if (state.demoMode) {
                     OptionChips(
                         options = selectionTools,
@@ -162,19 +162,8 @@ fun MapScreen(
                     FilledTonalButton(
                         onClick = { showLiveMarkups = true; viewModel.setMapEditTool(MapEditTool.NoGoZone) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Local markups (optional)") }
+                    ) { Text("Edit map") }
                 }
-                val activeHint = when (state.mapEditTool) {
-                    MapEditTool.None -> "Tap a room to select it · pinch to zoom"
-                    MapEditTool.NoGoZone -> "Drag on the map to draw a no-go rectangle"
-                    MapEditTool.Wall -> "Drag along a boundary to add a virtual wall"
-                    MapEditTool.Carpet -> "Drag around a rug to mark carpet"
-                    MapEditTool.NoMopZone -> "Drag around an area the robot should not mop"
-                    MapEditTool.Furniture -> "Tap the map to place the selected furniture"
-                    MapEditTool.Zone -> "Drag a rectangle for a one-off zone clean"
-                    MapEditTool.Spot -> "Tap the map to place a spot clean target"
-                }
-                Text(activeHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         LegendDot(MaterialTheme.colorScheme.primaryContainer, "Room", Modifier.weight(1f))
@@ -337,18 +326,13 @@ private fun MapControls(
         )
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (!state.demoMode) {
-            InfoBanner("Live map from Home Assistant · edits stay on this device.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Info)
-        }
         if (showCleanCta) {
             MapCleanCta(state, viewModel)
-        } else {
-            InfoBanner("Editing the map · finish editing before starting a clean.", tone = dev.rock3r.dreamine.ui.components.BannerTone.Info)
         }
 
         // Layers & accessible actions for the active tool.
         DreamineCard {
-            SectionHeader(title = "Map layers", subtitle = if (state.demoMode) "Placed elements and accessible tool actions" else "Custom layers are stored on this device")
+            SectionHeader(title = "Map layers")
             if (state.mapEditTool != MapEditTool.None) {
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(
@@ -357,7 +341,7 @@ private fun MapControls(
                 ) {
                     Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Accessible place: ${state.mapEditTool.label} at map centre")
+                    Text("Place ${state.mapEditTool.label.lowercase()} at map centre")
                 }
             }
             val edits = state.currentMap.noGoZones.size + state.currentMap.walls.size + state.currentMap.carpets.size +
@@ -408,7 +392,7 @@ private fun MapControls(
         DreamineCard {
             SectionHeader(
                 title = "Rooms",
-                subtitle = if (state.cleanScope != dev.rock3r.dreamine.model.CleanScope.Rooms) "Switch scope to Rooms and tap rooms" else if (state.selectedRoomIds.isEmpty()) "Tap rooms on the map or pick below" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size),
+                subtitle = if (state.selectedRoomIds.isEmpty()) "${state.currentMap.rooms.size} rooms" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size),
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { manageRooms = !manageRooms }) { Text(if (manageRooms) "Done" else "Manage") }
@@ -482,13 +466,15 @@ private fun MapControls(
                     Spacer(Modifier.width(5.dp))
                     Text("Rename")
                 }
-                FilledTonalButton(
-                    onClick = viewModel::addMap,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Add floor")
+                if (state.demoMode) {
+                    FilledTonalButton(
+                        onClick = viewModel::addMap,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Add floor")
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -548,9 +534,9 @@ private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
     }
     val detail = when (state.cleanScope) {
         dev.rock3r.dreamine.model.CleanScope.WholeHome -> "Whole home · ${state.currentMap.rooms.size} rooms"
-        dev.rock3r.dreamine.model.CleanScope.Rooms -> if (state.selectedRoomIds.isEmpty()) "Tap rooms below or on the map" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
-        dev.rock3r.dreamine.model.CleanScope.Zone -> if (state.cleanZone == null) "Use Zone clean tool and drag an area" else "Zone ready · ${"%.1f".format(state.cleanZone.width * state.cleanZone.height * 100)}% of floor"
-        dev.rock3r.dreamine.model.CleanScope.Spot -> if (state.cleanSpot == null) "Use Spot clean tool and tap a point" else "Spot ready on the map"
+        dev.rock3r.dreamine.model.CleanScope.Rooms -> if (state.selectedRoomIds.isEmpty()) "No rooms selected" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
+        dev.rock3r.dreamine.model.CleanScope.Zone -> if (state.cleanZone == null) "No zone drawn" else "Zone ready · ${"%.1f".format(state.cleanZone.width * state.cleanZone.height * 100)}% of floor"
+        dev.rock3r.dreamine.model.CleanScope.Spot -> if (state.cleanSpot == null) "No spot selected" else "Spot ready on the map"
     }
     DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

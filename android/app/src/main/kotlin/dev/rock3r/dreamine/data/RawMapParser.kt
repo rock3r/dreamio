@@ -9,6 +9,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class RawCarpet(val rect: MapRect, val haId: Int? = null, val carpetType: Int = 7)
+
+data class RawFurniture(
+    val xMm: Int,
+    val yMm: Int,
+    val widthMm: Int,
+    val heightMm: Int,
+    val typeCode: Int,
+    val editType: Int,
+    val angleDeg: Float,
+    val scale: Float,
+    val segmentId: Int,
+    val furnitureId: Int,
+)
 
 /** Raw map inside the robot's grid frame, parsed from Home Assistant's camera_map_data_proxy payload. */
 data class ParsedRawMap(
@@ -20,6 +36,9 @@ data class ParsedRawMap(
     val roomAreasSqM: Map<Int, Float>,
     val roomBounds: Map<Int, MapRect>,
     val segmentOrder: Map<Int, Int>,
+    val carpets: List<RawCarpet> = emptyList(),
+    val deletedCarpets: List<MapRect> = emptyList(),
+    val furnitures: List<RawFurniture> = emptyList(),
 )
 
 /**
@@ -198,6 +217,65 @@ object RawMapParser {
             val heading = if (arr.length() > 2) arr.optDouble(2, 0.0).toFloat().takeIf { it.isFinite() } ?: 0f else 0f
             return point(x, y) to heading
         }
+        fun polygonBounds(arr: JSONArray): MapRect? {
+            val xs = mutableListOf<Float>()
+            val ys = mutableListOf<Float>()
+            var i = 0
+            while (i + 1 < arr.length() && xs.size < 4) {
+                val x = arr.optDouble(i, Double.NaN).toFloat()
+                val y = arr.optDouble(i + 1, Double.NaN).toFloat()
+                if (x.isFinite() && y.isFinite()) {
+                    xs += x
+                    ys += y
+                }
+                i += 2
+            }
+            if (xs.isEmpty() || ys.isEmpty()) return null
+            return rect(xs.min(), ys.min(), xs.max(), ys.max())
+        }
+        val parsedCarpets = mutableListOf<RawCarpet>()
+        json.optJSONArray("carpets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONArray(i) ?: continue
+                val r = polygonBounds(item) ?: continue
+                val haId = item.optInt(8, -1).takeIf { it >= 0 }
+                val type = item.optInt(12, 7)
+                parsedCarpets += RawCarpet(r, haId, type)
+            }
+        }
+        val parsedDeletedCarpets = mutableListOf<MapRect>()
+        json.optJSONArray("deleted_carpets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONArray(i) ?: continue
+                polygonBounds(item)?.let { parsedDeletedCarpets += it }
+            }
+        }
+        val parsedFurnitures = mutableListOf<RawFurniture>()
+        json.optJSONArray("furnitures")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONArray(i) ?: continue
+                if (item.length() < 10) continue
+                val x = item.optDouble(0, Double.NaN).toFloat()
+                val y = item.optDouble(1, Double.NaN).toFloat()
+                if (!x.isFinite() || !y.isFinite()) continue
+                val width = item.optInt(2, 0)
+                val height = item.optInt(3, 0)
+                if (width <= 0 || height <= 0) continue
+                parsedFurnitures += RawFurniture(
+                    xMm = x.roundToInt(),
+                    yMm = y.roundToInt(),
+                    widthMm = width,
+                    heightMm = height,
+                    typeCode = item.optInt(4, 0),
+                    editType = item.optInt(5, 0),
+                    angleDeg = item.optDouble(6, 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
+                    scale = item.optDouble(7, 1.0).toFloat().takeIf { it.isFinite() } ?: 1f,
+                    segmentId = item.optInt(8, 0),
+                    furnitureId = item.optInt(9, 0),
+                )
+            }
+        }
+
         val robotPose = parsePose(json.optJSONArray("robot_position"))
         val dockPose = parsePose(json.optJSONArray("charger_position"))
 
@@ -222,6 +300,9 @@ object RawMapParser {
             roomAreasSqM = roomAreas,
             roomBounds = roomBounds,
             segmentOrder = segmentOrder,
+            carpets = parsedCarpets,
+            deletedCarpets = parsedDeletedCarpets,
+            furnitures = parsedFurnitures,
         )
     }
 }

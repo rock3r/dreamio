@@ -1,11 +1,15 @@
 package dev.rock3r.dreamine.data
 
+import dev.rock3r.dreamine.model.CarpetZone
 import dev.rock3r.dreamine.model.CleanOrder
 import dev.rock3r.dreamine.model.CleanScope
 import dev.rock3r.dreamine.model.CleanType
 import dev.rock3r.dreamine.model.ConsumableKind
+import dev.rock3r.dreamine.model.MapGeometry
+import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.StationCommand
+import dev.rock3r.dreamine.model.WallSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -230,5 +234,73 @@ class HaCommandPlannerTest {
             "press",
         )
         assertEquals("button.x50_reset_wheel", wheelReset.body.getString("entity_id"))
+    }
+    @Test
+    fun mapEditsPlanDreameVacuumServicesWithConvertedMillimetres() {
+        val geometry = MapGeometry(
+            gridWidth = 10,
+            gridHeight = 10,
+            gridOriginX = -500f,
+            gridOriginY = -500f,
+            gridSizeMm = 100f,
+            floorRuns = emptyMap(),
+        )
+        val restricted = assertCall(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.SetRestrictedZones(
+                    noGoZones = listOf(MapRect(0.1f, 0.2f, 0.3f, 0.4f)),
+                    noMopZones = listOf(MapRect(0.5f, 0.5f, 0.6f, 0.6f)),
+                    walls = listOf(WallSegment(1, MapPoint(0.1f, 0.1f), MapPoint(0.9f, 0.9f))),
+                ),
+                geometry,
+            ),
+            "dreame_vacuum",
+            "vacuum_set_restricted_zone",
+        )
+        val noGo = restricted.body.getJSONArray("zones").getJSONArray(0)
+        assertEquals(-400, noGo.getInt(0))
+        assertEquals(100, noGo.getInt(1))
+        assertEquals(-200, noGo.getInt(2))
+        assertEquals(300, noGo.getInt(3))
+        val wall = restricted.body.getJSONArray("walls").getJSONArray(0)
+        assertEquals(-400, wall.getInt(0))
+        assertEquals(400, wall.getInt(1))
+        assertEquals(400, wall.getInt(2))
+        assertEquals(-400, wall.getInt(3))
+
+        val carpetPlan = assertCall(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.SetCarpets(listOf(CarpetZone(1, MapRect(0.1f, 0.2f, 0.3f, 0.4f), "Carpet", haId = 7, carpetType = 6))),
+                geometry,
+                listOf(MapRect(0.2f, 0.2f, 0.4f, 0.4f)),
+            ),
+            "dreame_vacuum",
+            "vacuum_set_carpet_area",
+        )
+        val carpet = carpetPlan.body.getJSONArray("carpets").getJSONArray(0)
+        assertEquals(7, carpet.getInt(4))
+        assertEquals(0, carpet.getInt(5))
+        assertEquals(6, carpet.getInt(6))
+        assertEquals(1, carpetPlan.body.getJSONArray("deleted_carpets").length())
+
+        val rename = assertCall(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.RenameRoom(3, "Playroom"),
+            ),
+            "dreame_vacuum",
+            "vacuum_rename_segment",
+        )
+        assertEquals(3, rename.body.getInt("segment_id"))
+        assertEquals("Playroom", rename.body.getString("segment_name"))
+        assertTrue(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.SetCarpets(emptyList()),
+                geometry = null,
+            ) is HaPlan.Unsupported,
+        )
     }
 }

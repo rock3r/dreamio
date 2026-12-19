@@ -40,11 +40,13 @@ Dreamine's live layer (`HaStates`, `RobotProfileParser`, `HaSnapshotParser`, `Ha
   - DND switch, child lock, voice assistant, prompt volume, auto-resume, and model-supported carpet policies (including `vacuum_and_mop`).
   - Dock switches and parameters exposed by the model: auto-empty mode, drying time, mop wash level (`select.*_mop_wash_level`), self-clean area (`number.*_self_clean_area`), or X50-class hot-water temperature, washing mode, silent drying, and detergent mixing when present.
   - Consumable wear percentages and resets for all reported parts (`main_brush`, `side_brush`, `filter`, `sensor_dirty`, `mop_pad`, `silver_ion`, `detergent`, plus `wheel_dirty` and `scale_inhibitor` where exposed) and station actions (`self_clean`, `start_auto_empty`, `manual_drying`, `base_station_cleaning`, `empty_water_tank` / `water_tank_draining`).
+- Map editing writes back through `dreame_vacuum` services: no-go zones, no-mop zones and virtual walls via `vacuum_set_restricted_zone`; carpets via `vacuum_set_carpet_area` (preserving ids/types); furniture via `vacuum_set_furniture`; room names via `vacuum_rename_segment`; room order via `vacuum_set_cleaning_sequence`; map names via `vacuum_rename_map`; map deletion via `vacuum_delete_map`; backups via `vacuum_backup_map`.
+- Map edits are queued, applied optimistically while the HA service call is in flight, and reconciled from the next Home Assistant map snapshot. Failed writes surface an error and reload the HA map instead of silently keeping local-only changes.
 
 ## Local vector map
 
 - When the `dreame_vacuum` integration exposes `/api/camera_map_data_proxy/<map camera>`, Dreamine fetches that raw map payload (grid runs, walls, rooms, robot/charger pose) and draws the floor plan itself in Compose. The camera PNG is only fetched as a fallback for integrations without raw map data.
-- The vector map uses the app's own palette, label pills, selection overlays and robot marker, so it follows theme/dynamic colour and stays crisp while zooming. Room hit testing uses the real floor cells instead of bounding boxes when geometry is present.
+- The vector map uses a calm muted room palette, faint carpet washes, room-coloured labels with a white outline, selection accents and a bespoke robot marker, so it follows the theme and stays crisp while zooming. Room hit testing uses the real floor cells instead of bounding boxes when geometry is present.
 - Raw map geometry contains personal floor-plan data; it is only fetched from the user's local Home Assistant and never logged or committed.
 
 ## Read-only / unavailable entities
@@ -71,10 +73,13 @@ Dreamine's live layer (`HaStates`, `RobotProfileParser`, `HaSnapshotParser`, `Ha
 - **Model identity via REST**: Home Assistant `/api/states` omits WebSocket device-registry fields (`model_id`, serial, `sw_version`). `DeviceInfo.model` displays `"Not exposed by Home Assistant REST"` and firmware shows `sensor.*_firmware_version`.
 - **Clean passes & water flow**: **Clean passes** is disabled with an explicit hint while **Whole home** is selected in Home Assistant mode (`vacuum.start` does not take `repeats`); in **Rooms** scope it updates local run setup without sending empty segment calls and applies as `repeats` on the next room clean. **Water flow** is disabled in Home Assistant mode with an explicit note because moisture is controlled via **Mop humidity**.
 - **Read-only live schedules & DND hours**: DND quiet-hour timestamps (`time.*_dnd_start` / `time.*_dnd_end`) and cleaning schedules are displayed live from Home Assistant, while write-back is not enabled in this REST bridge.
-- **Zone/Spot & map markups**: live Zone/Spot clean (`vacuum_clean_zone` / `vacuum_clean_spot`) and map-edit write-back are deferred to a follow-up milestone; map edits remain on-device.
+- **Zone/Spot clean**: live Zone/Spot clean (`vacuum_clean_zone` / `vacuum_clean_spot`) is still deferred to a follow-up milestone; map edits themselves now write back as described above.
 - **Localization**: `camera.*` attributes report localized furniture labels (e.g. Italian `"Divano"`, `"Comodino"`) and user-named rooms. Dreamine matches MDI room icons and English/Italian keywords, falling back to generic `Room` / `Table` kinds for other Home Assistant languages.
 - **Polling payload**: `/api/states` transfers the full Home Assistant state list (~1 MB every 2 s on ~2,100 entities). No extra per-poll fetches are performed when the map `updated_at` stamp is unchanged; WebSocket state subscriptions are planned.
-- **Wi-Fi, Matter & OTA**: Wi-Fi scanning/heatmap and Matter pairing are not exposed over Home Assistant REST; OTA checking remains informational.
+- **Wi-Fi, Matter & OTA**: Wi-Fi scanning/heatmap and Matter pairing are not exposed over Home Assistant REST; OTA checking needs the local sidecar; live mode only shows the installed firmware version reported by Home Assistant.
+- **Map backups & restore**: backups made from the app also request a Home Assistant map backup (`vacuum_backup_map`), while the in-app restore list remains local snapshots; restoring a snapshot writes its differences back to Home Assistant through the map-edit services.
+- **Schedules & other local-only controls**: schedule CRUD, DND quiet-hour timestamps, and Stop station cycle are not written back in the REST bridge. Water flow and Clean passes are disabled or scope-limited as noted above.
+- **Unavailable entities**: commands to entities reported `unavailable` fail with a visible message before any service call; modifying instances without raw map geometry fall back to the camera bitmap and can't write map edits.
 
 ## Future local broker
 

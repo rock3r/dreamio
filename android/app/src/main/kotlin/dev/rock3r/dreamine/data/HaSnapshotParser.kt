@@ -538,19 +538,23 @@ internal object HaSnapshotParser {
                 NoMopZone(i + 1, r, "No-mop area ${i + 1}")
             }
         } ?: emptyList()
-        val carpets = cameraAttrs?.optJSONArray("carpets")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val xs = listOf("x0", "x1", "x2", "x3")
-                    .map { o.optDouble(it, Double.NaN).toFloat() }
-                    .filter { !it.isNaN() }
-                val ys = listOf("y0", "y1", "y2", "y3")
-                    .map { o.optDouble(it, Double.NaN).toFloat() }
-                    .filter { !it.isNaN() }
-                if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
-                CarpetZone(i + 1, rect(xs.min(), ys.min(), xs.max(), ys.max()), "Carpet ${i + 1}")
-            }
-        } ?: emptyList()
+        val carpets = if (rawMap.carpets.isNotEmpty()) {
+            rawMap.carpets.mapIndexed { i, c -> CarpetZone(i + 1, c.rect, "Carpet ${i + 1}", c.haId, c.carpetType) }
+        } else {
+            cameraAttrs?.optJSONArray("carpets")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val xs = listOf("x0", "x1", "x2", "x3")
+                        .map { o.optDouble(it, Double.NaN).toFloat() }
+                        .filter { !it.isNaN() }
+                    val ys = listOf("y0", "y1", "y2", "y3")
+                        .map { o.optDouble(it, Double.NaN).toFloat() }
+                        .filter { !it.isNaN() }
+                    if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
+                    CarpetZone(i + 1, rect(xs.min(), ys.min(), xs.max(), ys.max()), "Carpet ${i + 1}")
+                }
+            } ?: emptyList()
+        }
         val walls = cameraAttrs?.optJSONArray("virtual_walls")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -561,18 +565,50 @@ internal object HaSnapshotParser {
                 )
             }
         } ?: emptyList()
-        val furniture = cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val type = o.optString("type", "Furniture")
+        val furnitureLabels = mutableMapOf<String, String>()
+        cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val x = o.optDouble("x", 0.0).roundToInt()
+                val y = o.optDouble("y", 0.0).roundToInt()
+                furnitureLabels["$x,$y"] = o.optString("type", "Furniture")
+            }
+        }
+        val furniture = if (rawMap.furnitures.isNotEmpty()) {
+            rawMap.furnitures.mapIndexed { i, f ->
+                val type = furnitureLabels["${f.xMm},${f.yMm}"] ?: "Furniture"
                 FurnitureItem(
                     id = i + 1,
-                    point = point(o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat()),
+                    point = point(f.xMm.toFloat(), f.yMm.toFloat()),
                     kind = furnitureKind(type),
                     label = type,
+                    rawFurnitureId = f.furnitureId,
+                    rawTypeCode = f.typeCode,
+                    widthMm = f.widthMm,
+                    heightMm = f.heightMm,
+                    angleDeg = f.angleDeg,
+                    scale = f.scale,
+                    roomId = f.segmentId,
+                    editType = f.editType,
+                    modified = 0,
+                    rawXMm = f.xMm,
+                    rawYMm = f.yMm,
                 )
             }
-        } ?: emptyList()
+        } else {
+            cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val type = o.optString("type", "Furniture")
+                    FurnitureItem(
+                        id = i + 1,
+                        point = point(o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat()),
+                        kind = furnitureKind(type),
+                        label = type,
+                    )
+                }
+            } ?: emptyList()
+        }
         val cameraVacuum = cameraAttrs?.optJSONObject("vacuum_position")
         val cameraCharger = cameraAttrs?.optJSONObject("charger_position")
         val robotPos = rawMap.robotPosition ?: cameraVacuum?.let {

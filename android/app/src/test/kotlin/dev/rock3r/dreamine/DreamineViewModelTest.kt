@@ -343,6 +343,28 @@ class DreamineViewModelTest {
     }
 
     @Test
+    fun liveMapEditsSyncBackToBackend() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            liveVm.addNoGoZone(MapRect(0.2f, 0.2f, 0.3f, 0.3f))
+            liveVm.addCarpet(MapRect(0.1f, 0.1f, 0.4f, 0.4f))
+            liveVm.renameRoom(1, "Den")
+            runCurrent()
+            advanceTimeBy(1_500)
+            runCurrent()
+            assertTrue(fake.commands.any { it is BackendCommand.SetRestrictedZones && it.noGoZones.size == 1 })
+            assertTrue(fake.commands.any { it is BackendCommand.SetCarpets && it.carpets.size == 1 })
+            assertTrue(fake.commands.any { it is BackendCommand.RenameRoom && it.roomId == 1 && it.name == "Den" })
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
     fun readOnlyCleaningModeIsRejectedWithoutSendingCommand() = runTest(dispatcher) {
         val commands = mutableListOf<BackendCommand>()
         val readOnly = object : DreamineBackend {

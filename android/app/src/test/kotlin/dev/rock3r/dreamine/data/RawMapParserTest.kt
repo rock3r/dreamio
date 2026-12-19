@@ -39,6 +39,20 @@ class RawMapParserTest {
                         .put(wall(0f, 0f, 0f, 0f)),
                 ),
             )
+            .put(
+                "carpets",
+                JSONArray().put(
+                    JSONArray().put(-400).put(-300).put(100).put(-300).put(100).put(200).put(-400).put(200)
+                        .put(7).put(false).put(-1).put(-1).put(6).put(false).put(JSONArray()),
+                ),
+            )
+            .put("deleted_carpets", JSONArray().put(JSONArray().put(-200).put(-200).put(0).put(0)))
+            .put(
+                "furnitures",
+                JSONArray().put(
+                    JSONArray().put(0).put(250).put(600).put(400).put(2).put(1).put(90.0).put(1.0).put(1).put(4),
+                ),
+            )
             .put("robot_position", JSONArray().put(0).put(0).put(90))
             .put("charger_position", JSONArray().put(-500).put(500).put(0))
 
@@ -79,6 +93,25 @@ class RawMapParserTest {
         assertEquals(2, geometry.walls.size)
         assertEquals(2, parsed.segmentOrder[1])
         assertEquals(1, parsed.segmentOrder[2])
+        assertEquals(1, parsed.carpets.size)
+        assertEquals(7, parsed.carpets[0].haId)
+        assertEquals(6, parsed.carpets[0].carpetType)
+        assertEquals(0.1f, parsed.carpets[0].rect.left, 0.0001f)
+        assertEquals(0.3f, parsed.carpets[0].rect.top, 0.0001f)
+        assertEquals(0.6f, parsed.carpets[0].rect.right, 0.0001f)
+        assertEquals(0.8f, parsed.carpets[0].rect.bottom, 0.0001f)
+        assertEquals(1, parsed.deletedCarpets.size)
+        assertEquals(1, parsed.furnitures.size)
+        val furniture = parsed.furnitures[0]
+        assertEquals(0, furniture.xMm)
+        assertEquals(250, furniture.yMm)
+        assertEquals(600, furniture.widthMm)
+        assertEquals(400, furniture.heightMm)
+        assertEquals(2, furniture.typeCode)
+        assertEquals(1, furniture.editType)
+        assertEquals(90f, furniture.angleDeg, 0.001f)
+        assertEquals(1, furniture.segmentId)
+        assertEquals(4, furniture.furnitureId)
 
         assertEquals(1, geometry.segmentAt(0.25f, 0.9f))
         assertEquals(2, geometry.segmentAt(0.7f, 0.75f))

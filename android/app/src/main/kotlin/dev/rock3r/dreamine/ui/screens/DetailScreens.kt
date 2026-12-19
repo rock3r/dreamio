@@ -465,13 +465,19 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = viewModel::checkOta,
-                enabled = !state.ota.checking,
+                enabled = !state.ota.checking && state.demoMode,
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.ota.checking) "Checking firmware metadata…" else "Check for firmware updates")
+                Text(
+                    when {
+                        !state.demoMode -> "OTA sidecar not connected"
+                        state.ota.checking -> "Checking firmware metadata…"
+                        else -> "Check for firmware updates"
+                    },
+                )
             }
         }
         DreamineCard {

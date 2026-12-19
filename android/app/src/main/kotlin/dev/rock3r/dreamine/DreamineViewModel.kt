@@ -81,6 +81,8 @@ class DreamineViewModel(
     private var pollJob: Job? = null
     private var notificationId = 1L
     private var liveSnapshotSeen = false
+    private var mapSyncTail: Job? = null
+    private var mapSyncPending = 0
 
     init {
         if (initialConfig.mode == BackendMode.HomeAssistant && initialConfig.token.isNotBlank()) {
@@ -113,6 +115,8 @@ class DreamineViewModel(
         store.save(cleaned)
         pollJob?.cancel()
         cleanJob?.cancel()
+        mapSyncTail?.cancel()
+        mapSyncPending = 0
         _uiState.update { it.copy(backendConfig = cleaned, connection = ConnectionState.Connecting) }
         viewModelScope.launch {
             try {
@@ -147,6 +151,8 @@ class DreamineViewModel(
     fun disconnectBackend() {
         pollJob?.cancel()
         cleanJob?.cancel()
+        mapSyncTail?.cancel()
+        mapSyncPending = 0
         val demoConfig = _uiState.value.backendConfig.copy(mode = BackendMode.Demo)
         store.save(demoConfig)
         undoStack.clear()
@@ -272,7 +278,7 @@ class DreamineViewModel(
                     note = "Matter is not exposed by the Home Assistant REST backend in this preview. Local Matter bridge status is wired with the MOVA Local cutover.",
                 ) else state.matter,
             )
-            if (snapshot.map != null) {
+            if (snapshot.map != null && mapSyncPending == 0) {
                 val map = snapshot.map
                 val wasLive = state.demoMode || first
                 val selection = if (wasLive) {
@@ -295,7 +301,7 @@ class DreamineViewModel(
                         snapshot.mapImage ?: if (state.maps.size == 1 && state.maps.first().id == map.id) state.mapImage else null
                     },
                 )
-            } else if (snapshot.mapImage != null) {
+            } else if (snapshot.mapImage != null && mapSyncPending == 0) {
                 next = next.copy(mapImage = snapshot.mapImage)
             }
             next
@@ -598,19 +604,22 @@ class DreamineViewModel(
 
     private fun mutateCurrentMap(label: String? = null, transform: (SavedMap) -> SavedMap) {
         val current = _uiState.value.currentMap
+        val updated = transform(current)
         undoStack.addLast(_uiState.value.maps)
         while (undoStack.size > 20) undoStack.removeFirst()
         update { state ->
             state.copy(
-                maps = state.maps.map { if (it.id == current.id) transform(it) else it },
+                maps = state.maps.map { if (it.id == current.id) updated else it },
                 canUndoMapEdit = true,
             )
         }
         if (label != null) message(label)
+        syncMapDiff(current, updated)
     }
 
     fun undoMapEdit() {
         if (undoStack.isEmpty()) return
+        val before = _uiState.value.currentMap
         val previous = undoStack.removeLast()
         update { state ->
             state.copy(
@@ -620,6 +629,60 @@ class DreamineViewModel(
             )
         }
         message("Map edit undone")
+        syncMapDiff(before, _uiState.value.currentMap)
+    }
+
+    private fun syncMapDiff(before: SavedMap?, after: SavedMap?) {
+        if (_uiState.value.demoMode || before == null || after == null) return
+        val commands = mutableListOf<BackendCommand>()
+        if (before.noGoZones != after.noGoZones || before.noMopZones != after.noMopZones || before.walls != after.walls) {
+            commands += BackendCommand.SetRestrictedZones(
+                noGoZones = after.noGoZones.map { it.rect },
+                noMopZones = after.noMopZones.map { it.rect },
+                walls = after.walls,
+            )
+        }
+        if (before.carpets != after.carpets) commands += BackendCommand.SetCarpets(after.carpets)
+        if (before.furniture != after.furniture) commands += BackendCommand.SetFurnitures(after.furniture)
+        before.rooms.forEach { old ->
+            val new = after.rooms.firstOrNull { it.id == old.id }
+            if (new != null && new.name != old.name) commands += BackendCommand.RenameRoom(new.id, new.name)
+        }
+        val beforeOrder = before.rooms.sortedWith(compareBy<Room> { it.cleanOrder }.thenBy { it.id }).map { it.id }
+        val afterOrder = after.rooms.sortedWith(compareBy<Room> { it.cleanOrder }.thenBy { it.id }).map { it.id }
+        if (beforeOrder != afterOrder) commands += BackendCommand.SetRoomOrder(afterOrder)
+        if (before.name != after.name) commands += BackendCommand.RenameMap(after.id, after.name)
+        if (commands.isNotEmpty()) enqueueMapSync(commands)
+    }
+
+    private fun enqueueMapSync(commands: List<BackendCommand>) {
+        if (commands.isEmpty() || _uiState.value.demoMode) return
+        val previousJob = mapSyncTail
+        mapSyncPending++
+        val job = viewModelScope.launch {
+            previousJob?.join()
+            var failure: String? = null
+            try {
+                val config = _uiState.value.backendConfig
+                for (command in commands) {
+                    val result = backend.execute(config, command)
+                    if (result.isFailure) {
+                        failure = result.exceptionOrNull()?.message ?: "Home Assistant rejected the map edit"
+                        break
+                    }
+                }
+            } finally {
+                mapSyncPending--
+            }
+            if (failure != null) {
+                message(failure)
+                refreshLiveNow()
+            } else {
+                delay(350)
+                refreshLiveNow()
+            }
+        }
+        mapSyncTail = job
     }
 
     fun setMapEditTool(tool: MapEditTool) = update { it.copy(mapEditTool = tool) }
@@ -749,12 +812,17 @@ class DreamineViewModel(
     fun renameMap(id: Int, name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
+        val before = _uiState.value.maps.firstOrNull { it.id == id } ?: return
+        val after = before.copy(name = clean, updatedLabel = "Renamed just now")
         undoStack.clear()
         update { state ->
-            state.copy(canUndoMapEdit = false)
-            state.copy(maps = state.maps.map { if (it.id == id) it.copy(name = clean, updatedLabel = "Renamed just now") else it })
+            state.copy(
+                canUndoMapEdit = false,
+                maps = state.maps.map { if (it.id == id) after else it },
+            )
         }
         message("Map renamed")
+        syncMapDiff(before, after)
     }
 
     fun renameRoom(roomId: Int, name: String) {
@@ -794,6 +862,7 @@ class DreamineViewModel(
         undoStack.clear()
         update { it.copy(maps = remaining, currentMapId = if (state.currentMapId == id) remaining.first().id else state.currentMapId, canUndoMapEdit = false) }
         message("Map deleted")
+        if (!state.demoMode) enqueueMapSync(listOf(BackendCommand.DeleteMap(id)))
     }
 
     fun backupCurrentMap() {
@@ -801,6 +870,7 @@ class DreamineViewModel(
         val id = (state.backups.maxOfOrNull { it.id } ?: 0) + 1
         update { it.copy(backups = state.backups + MapBackup(id, state.currentMap.name, "Just now", state.currentMap)) }
         message("Map backup saved")
+        if (!state.demoMode) enqueueMapSync(listOf(BackendCommand.BackupMap(state.currentMap.id)))
     }
 
     fun restoreLatestBackup() {
@@ -817,8 +887,11 @@ class DreamineViewModel(
         } else {
             state.maps + restored
         }
+        val before = state.maps.firstOrNull { it.id == restored.id }
         update { it.copy(maps = maps, currentMapId = restored.id, canUndoMapEdit = true) }
         message("Restored latest backup · backup kept")
+        val after = maps.firstOrNull { it.id == restored.id }
+        if (before != null && after != null) syncMapDiff(before, after)
     }
 
     // ---- dock / consumables -----------------------------------------------
@@ -1004,6 +1077,21 @@ class DreamineViewModel(
 
     fun checkOta() {
         if (_uiState.value.ota.checking) return
+        if (!_uiState.value.demoMode) {
+            update {
+                it.copy(
+                    ota = it.ota.copy(
+                        checking = false,
+                        hasChecked = false,
+                        lastCheckedLabel = "Not connected",
+                        sidecarStatus = "Local OTA sidecar not connected",
+                        note = "Home Assistant reports the installed firmware version. Checking for newer firmware needs the local OTA sidecar.",
+                    ),
+                )
+            }
+            message("Firmware sidecar not connected · Home Assistant only reports the installed version")
+            return
+        }
         update { it.copy(ota = it.ota.copy(checking = true)) }
         viewModelScope.launch {
             delay(1100)
