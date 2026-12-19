@@ -109,8 +109,8 @@ fun MapScreen(
                     selectedRoomIds = if (!editMode && state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Rooms) state.selectedRoomIds else emptySet(),
                     editTool = state.mapEditTool,
                     findRobotActive = state.findRobotActive,
-                    cleanZone = state.cleanZone,
-                    cleanSpot = state.cleanSpot,
+                    cleanZone = if (!editMode && state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Zone) state.cleanZone else null,
+                    cleanSpot = if (!editMode && state.cleanScope == dev.rock3r.dreamine.model.CleanScope.Spot) state.cleanSpot else null,
                     mapImage = state.mapImage,
                     onRoomTap = if (editMode) ({}) else viewModel::toggleRoomForCleaning,
                     onCreateNoGo = viewModel::addNoGoZone,
@@ -146,13 +146,20 @@ fun MapScreen(
                             viewModel.setMapEditTool(MapEditTool.None)
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Done") }
+                    ) { Text("Done editing") }
                 } else {
                     OptionChips(
                         options = selectionTools,
                         selected = state.mapEditTool.takeIf { it in selectionTools } ?: MapEditTool.None,
-                        onSelect = viewModel::setMapEditTool,
-                        label = { when (it) { MapEditTool.Zone -> "Zone"; MapEditTool.Spot -> "Spot"; else -> "View" } },
+                        onSelect = { tool ->
+                            if (tool == MapEditTool.None) {
+                                viewModel.setMapEditTool(MapEditTool.None)
+                                viewModel.setCleanScope(dev.rock3r.dreamine.model.CleanScope.Rooms)
+                            } else {
+                                viewModel.setMapEditTool(tool)
+                            }
+                        },
+                        label = { when (it) { MapEditTool.Zone -> "Zone"; MapEditTool.Spot -> "Spot"; else -> "Rooms" } },
                     )
                     FilledTonalButton(
                         onClick = {
@@ -160,7 +167,7 @@ fun MapScreen(
                             viewModel.setMapEditTool(MapEditTool.NoGoZone)
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Edit map") }
+                    ) { Text("Edit floor") }
                 }
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -265,8 +272,12 @@ private fun MapTopBar(
     onBackup: () -> Unit,
 ) {
     ScreenHeader(
-        title = "Map",
-        subtitle = "${state.currentMap.name} · ${state.currentMap.floorName} · ${state.currentMap.rooms.size} rooms",
+        title = if (state.mapEditTool in listOf(MapEditTool.NoGoZone, MapEditTool.Wall, MapEditTool.Carpet, MapEditTool.NoMopZone, MapEditTool.Furniture)) {
+            "Edit ${state.currentMap.name}"
+        } else {
+            "Map"
+        },
+        subtitle = "${state.currentMap.name} · ${state.currentMap.rooms.size} rooms",
         actions = {
             if (state.canUndoMapEdit) {
                 IconButton(onClick = onUndo) {
@@ -274,7 +285,7 @@ private fun MapTopBar(
                 }
             }
             IconButton(onClick = onBackup) {
-                Icon(Icons.Rounded.Save, contentDescription = "Backup current map")
+                Icon(Icons.Rounded.Save, contentDescription = "Back up map")
             }
         },
     )
@@ -292,6 +303,7 @@ private fun MapControls(
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var pendingRestore by remember { mutableStateOf<Boolean>(false) }
     var showLayers by rememberSaveable { mutableStateOf(false) }
     var manageRooms by rememberSaveable { mutableStateOf(false) }
     val largeText = LocalDensity.current.fontScale >= 1.4f
@@ -323,6 +335,18 @@ private fun MapControls(
             dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Cancel") } },
         )
     }
+    if (pendingRestore) {
+        val backup = state.backups.lastOrNull()
+        AlertDialog(
+            onDismissRequest = { pendingRestore = false },
+            title = { Text("Restore ${backup?.mapName ?: "floor"}?") },
+            text = { Text("Restore the backup from ${backup?.savedLabel ?: "latest"}? This replaces the current layout of that floor.") },
+            confirmButton = {
+                Button(onClick = { viewModel.restoreLatestBackup(); pendingRestore = false }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = false }) { Text("Cancel") } },
+        )
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (showCleanCta) {
             MapCleanCta(state, viewModel)
@@ -339,7 +363,16 @@ private fun MapControls(
                 ) {
                     Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Place ${state.mapEditTool.label.lowercase()} at map centre")
+                    Text(
+                        when (state.mapEditTool) {
+                            MapEditTool.NoGoZone -> "Add no-go zone at centre"
+                            MapEditTool.Wall -> "Add virtual wall at centre"
+                            MapEditTool.Carpet -> "Add carpet at centre"
+                            MapEditTool.NoMopZone -> "Add no-mop zone at centre"
+                            MapEditTool.Furniture -> "Add furniture at centre"
+                            else -> "Place ${state.mapEditTool.label.lowercase()} at centre"
+                        },
+                    )
                 }
             }
             val edits = state.currentMap.noGoZones.size + state.currentMap.walls.size + state.currentMap.carpets.size +
@@ -351,8 +384,7 @@ private fun MapControls(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(
-                        if (showLayers) "Hide custom layers (${quantityText(dev.rock3r.dreamine.R.plurals.custom_map_layers, edits)})"
-                        else "Manage custom layers (${quantityText(dev.rock3r.dreamine.R.plurals.custom_map_layers, edits)})",
+                        if (showLayers) "Hide map objects · $edits" else "Map objects · $edits",
                     )
                 }
             }
@@ -483,10 +515,10 @@ private fun MapControls(
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Backup")
+                    Text("Back up map")
                 }
                 FilledTonalButton(
-                    onClick = viewModel::restoreLatestBackup,
+                    onClick = { pendingRestore = true },
                     enabled = state.backups.isNotEmpty(),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 ) {
@@ -524,23 +556,18 @@ private fun MapControls(
 @Composable
 private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
     val dockCycle = state.robot.dockCycleActive
-    val ready = !dockCycle && when (state.cleanScope) {
-        dev.rock3r.dreamine.model.CleanScope.WholeHome -> true
-        dev.rock3r.dreamine.model.CleanScope.Rooms -> state.selectedRoomIds.isNotEmpty()
-        dev.rock3r.dreamine.model.CleanScope.Zone -> state.cleanZone != null
-        dev.rock3r.dreamine.model.CleanScope.Spot -> state.cleanSpot != null
-    }
+    val ready = !dockCycle && state.cleanTargetReady
     val detail = when (state.cleanScope) {
-        dev.rock3r.dreamine.model.CleanScope.WholeHome -> "Whole home · ${state.currentMap.rooms.size} rooms"
-        dev.rock3r.dreamine.model.CleanScope.Rooms -> if (state.selectedRoomIds.isEmpty()) "No rooms selected" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
-        dev.rock3r.dreamine.model.CleanScope.Zone -> if (state.cleanZone == null) "No zone drawn" else "Zone ready · ${"%.1f".format(state.cleanZone.width * state.cleanZone.height * 100)}% of floor"
-        dev.rock3r.dreamine.model.CleanScope.Spot -> if (state.cleanSpot == null) "No spot selected" else "Spot ready on the map"
+        dev.rock3r.dreamine.model.CleanScope.WholeHome -> "Entire floor · ${state.currentMap.rooms.size} rooms"
+        dev.rock3r.dreamine.model.CleanScope.Rooms -> if (state.selectedRoomIds.isEmpty()) "Tap rooms on the map to select them" else quantityText(dev.rock3r.dreamine.R.plurals.rooms_selected, state.selectedRoomIds.size)
+        dev.rock3r.dreamine.model.CleanScope.Zone -> if (state.cleanZone == null) "Drag on the map to draw a cleaning area" else "Area selected"
+        dev.rock3r.dreamine.model.CleanScope.Spot -> if (state.cleanSpot == null) "Tap the map where the robot should clean" else "Spot selected"
     }
     DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (dockCycle) "Dock cycle active" else "Clean from map", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (dockCycle) "Dock cycle active" else if (!ready) "Choose a cleaning target" else "Ready to clean", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("${state.cleanType.label} · $detail", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f))
                 }
                 val cleaning = state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Cleaning
@@ -557,7 +584,7 @@ private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
                             paused -> "Resume"
                             returning -> "Returning"
                             dockCycle -> "Dock busy"
-                            !ready -> "Select target"
+                            !ready -> state.cleanTargetActionLabel
                             else -> state.cleanActionLabel
                         },
                     )

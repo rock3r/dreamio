@@ -461,7 +461,7 @@ fun DreamineMapCanvas(
                         style = Stroke(width = 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f))),
                     )
                     if (!compact) {
-                        val label = textMeasurer.measure(AnnotatedString(carpet.label), style = TextStyle(color = scheme.onTertiaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                        val label = textMeasurer.measure(AnnotatedString(carpet.label), style = TextStyle(color = scheme.onTertiaryContainer, fontSize = 9.5.sp, fontWeight = FontWeight.Medium), maxLines = 1)
                         if (label.size.width < rectSize.width - 6.dp.toPx()) {
                             drawText(label, topLeft = Offset(a.x + 5.dp.toPx(), b.y - label.size.height - 4.dp.toPx()))
                         }
@@ -477,7 +477,7 @@ fun DreamineMapCanvas(
                 drawRoundRect(scheme.secondaryContainer.copy(alpha = 0.34f), topLeft = a, size = sizeZ, cornerRadius = CornerRadius(8.dp.toPx()))
                 drawRoundRect(scheme.secondary, topLeft = a, size = sizeZ, cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))))
                 if (!compact) {
-                    val label = textMeasurer.measure(AnnotatedString("No-mop"), style = TextStyle(color = scheme.onSecondaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    val label = textMeasurer.measure(AnnotatedString("No-mop"), style = TextStyle(color = scheme.onSecondaryContainer, fontSize = 9.5.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     drawRoundRect(scheme.secondaryContainer.copy(alpha = 0.95f), topLeft = Offset(a.x + 3.dp.toPx(), a.y + 3.dp.toPx()), size = Size(label.size.width + 8.dp.toPx(), label.size.height + 2.dp.toPx()), cornerRadius = CornerRadius(4.dp.toPx()))
                     drawText(label, topLeft = Offset(a.x + 7.dp.toPx(), a.y + 4.dp.toPx()))
                 }
@@ -506,7 +506,7 @@ fun DreamineMapCanvas(
                     style = Stroke(width = 1.8.dp.toPx()),
                 )
                 if (!compact) {
-                    val label = textMeasurer.measure(AnnotatedString("No-go"), style = TextStyle(color = scheme.onErrorContainer, fontSize = 8.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    val label = textMeasurer.measure(AnnotatedString("No-go"), style = TextStyle(color = scheme.onErrorContainer, fontSize = 9.5.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     drawRoundRect(
                         color = scheme.errorContainer.copy(alpha = 0.95f),
                         topLeft = Offset(a.x + 3.dp.toPx(), a.y + 3.dp.toPx()),
@@ -533,7 +533,7 @@ fun DreamineMapCanvas(
                     drawCircle(scheme.surfaceContainerLowest.copy(alpha = 0.92f), radius = r + 2f, center = p)
                     drawCircle(scheme.secondary.copy(alpha = 0.75f), radius = r, center = p)
                     drawCircle(scheme.onSecondary.copy(alpha = 0.55f), radius = r * 0.42f, center = p)
-                    val label = textMeasurer.measure(AnnotatedString(item.label), style = TextStyle(color = scheme.onSurface, fontSize = 8.sp), maxLines = 1)
+                    val label = textMeasurer.measure(AnnotatedString(item.label), style = TextStyle(color = scheme.onSurface, fontSize = 9.5.sp), maxLines = 1)
                     if (label.size.width < t.width * 0.28f) {
                         drawText(label, topLeft = Offset(p.x - label.size.width / 2f, p.y + r + 2.dp.toPx()))
                     }
@@ -574,7 +574,7 @@ fun DreamineMapCanvas(
                     val maxTextWidth = (t.width * 0.42f).toInt().coerceAtLeast(1)
                     val nameStyle = TextStyle(
                         color = roomInk,
-                        fontSize = if (compact) 10.sp else 11.5.sp,
+                        fontSize = if (compact) 10.5.sp else 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     )
                     val nameLayout = textMeasurer.measure(
@@ -593,7 +593,7 @@ fun DreamineMapCanvas(
                     )
                     val areaStyle = TextStyle(
                         color = roomInk.copy(alpha = 0.82f),
-                        fontSize = 8.5.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     val areaLayout = if (!compact) textMeasurer.measure(
@@ -666,7 +666,7 @@ fun DreamineMapCanvas(
                 val sizeZ = Size(b.x - a.x, b.y - a.y)
                 drawRoundRect(scheme.primary.copy(alpha = 0.16f), topLeft = a, size = sizeZ, cornerRadius = CornerRadius(8.dp.toPx()))
                 drawRoundRect(scheme.primary, topLeft = a, size = sizeZ, cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(2.2.dp.toPx()))
-                val label = textMeasurer.measure(AnnotatedString("Zone clean"), style = TextStyle(color = scheme.onPrimaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                val label = textMeasurer.measure(AnnotatedString("Zone clean"), style = TextStyle(color = scheme.onPrimaryContainer, fontSize = 9.5.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 drawRoundRect(scheme.primaryContainer.copy(alpha = 0.92f), topLeft = Offset(a.x + 4.dp.toPx(), a.y + 4.dp.toPx()), size = Size(label.size.width + 8.dp.toPx(), label.size.height + 2.dp.toPx()), cornerRadius = CornerRadius(4.dp.toPx()))
                 drawText(label, topLeft = Offset(a.x + 8.dp.toPx(), a.y + 5.dp.toPx()))
             }
@@ -708,7 +708,7 @@ fun DreamineMapCanvas(
                     cornerRadius = CornerRadius(3.dp.toPx()),
                 )
                 if (!compact) {
-                    val label = textMeasurer.measure(AnnotatedString("Dock"), style = TextStyle(color = scheme.onSurface, fontSize = 8.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                    val label = textMeasurer.measure(AnnotatedString("Dock"), style = TextStyle(color = scheme.onSurface, fontSize = 9.5.sp, fontWeight = FontWeight.Medium), maxLines = 1)
                     drawText(label, topLeft = Offset(dock.x - label.size.width / 2f, dock.y + dockSize.height / 2f + 2.dp.toPx()))
                 }
             }

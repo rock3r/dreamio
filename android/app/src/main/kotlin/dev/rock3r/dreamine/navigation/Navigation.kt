@@ -126,7 +126,6 @@ class DreamineNavigator(val backStack: NavBackStack<NavKey>) {
             else backStack.add(route)
             lastDirection = NavigationDirection.Forward
         } else {
-            if (selectedTopLevel == TopLevelDestination.Home && backStack.lastOrNull() == HomeRoute) backStack.add(DeviceRoute)
             navigate(route)
         }
     }

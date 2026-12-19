@@ -150,12 +150,12 @@ data class SavedMap(
 enum class CleanType(val label: String, val description: String) {
     Vacuum("Vacuum", "Dry pick-up only"),
     Mop("Mop", "Wet mopping only"),
-    VacuumThenMop("Vacuum & mop", "Mop with simultaneous vacuum"),
-    MopAfterSweep("Sweep, then mop", "Two passes: vacuum then mop"),
+    VacuumThenMop("Vacuum & mop", "Vacuum and mop together"),
+    MopAfterSweep("Vacuum, then mop", "Vacuum first, then mop"),
 }
 
 enum class CleanScope(val label: String, val description: String) {
-    WholeHome("Whole home", "Everything on this floor"),
+    WholeHome("Entire floor", "All rooms on this floor"),
     Rooms("Rooms", "Choose rooms to clean"),
     Zone("Zone", "Draw a custom rectangle on the map"),
     Spot("Spot", "Clean around a selected point"),
@@ -408,14 +408,42 @@ data class DreamineUiState(
     /** Action label always names the target so the user can predict what will launch. */
     val cleanActionLabel: String
         get() = when (cleanScope) {
-            CleanScope.WholeHome -> "Clean whole home"
+            CleanScope.WholeHome -> "Clean entire floor"
             CleanScope.Rooms -> when {
-                selectedRoomIds.isEmpty() -> "Select rooms"
+                selectedRoomIds.isEmpty() -> "Choose rooms"
                 selectedRoomIds.size == 1 -> "Clean 1 room"
                 else -> "Clean ${selectedRoomIds.size} rooms"
             }
             CleanScope.Zone -> "Clean zone"
             CleanScope.Spot -> "Clean spot"
+        }
+
+    /** True when the active scope has a concrete target, so Start can run immediately. */
+    val cleanTargetReady: Boolean
+        get() = when (cleanScope) {
+            CleanScope.WholeHome -> true
+            CleanScope.Rooms -> selectedRoomIds.isNotEmpty()
+            CleanScope.Zone -> cleanZone != null
+            CleanScope.Spot -> cleanSpot != null
+        }
+
+    /** One-line summary of the selected cleaning target for hero/summary cards. */
+    val cleanTargetSummary: String
+        get() = when (cleanScope) {
+            CleanScope.WholeHome -> "${currentMap.name} · ${currentMap.rooms.size} rooms"
+            CleanScope.Rooms -> if (selectedRoomIds.isEmpty()) "No rooms selected" else selectedRooms.joinToString(", ", limit = 2) { it.name }
+            CleanScope.Zone -> if (cleanZone == null) "No zone drawn" else "Zone selected"
+            CleanScope.Spot -> if (cleanSpot == null) "No spot placed" else "Spot selected"
+        }
+
+    /** Label for the primary action: starts cleaning when ready, otherwise sends the user to draw/choose the target. */
+    val cleanTargetActionLabel: String
+        get() = when {
+            cleanTargetReady -> cleanActionLabel
+            cleanScope == CleanScope.Rooms -> "Choose rooms"
+            cleanScope == CleanScope.Zone -> "Draw zone"
+            cleanScope == CleanScope.Spot -> "Place spot"
+            else -> cleanActionLabel
         }
 }
 

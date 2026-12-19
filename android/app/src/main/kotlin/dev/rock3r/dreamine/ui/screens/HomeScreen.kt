@@ -125,8 +125,7 @@ fun HomeScreen(
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            RobotHeroCard(state, onStart, onPause, onDock, onStopStation)
-                            QuickScopeCard(state, onSelectScope, onOpenClean)
+                            RobotHeroCard(state, onStart, onPause, onDock, onStopStation, onOpenMap)
                             DockCard(state, onOpenDetail)
                         }
                         Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -136,9 +135,8 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    RobotHeroCard(state, onStart, onPause, onDock, onStopStation)
+                    RobotHeroCard(state, onStart, onPause, onDock, onStopStation, onOpenMap)
                     MapCard(state, onOpenMap)
-                    QuickScopeCard(state, onSelectScope, onOpenClean)
                     ConsumablesCard(state, onOpenDetail)
                     DockCard(state, onOpenDetail)
                     QuickActionsCard(state, onOpenDetail, onToggleFind)
@@ -156,12 +154,12 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
         ConnectionState.Connecting -> "Connecting…"
         ConnectionState.Reconnecting -> "Reconnecting"
         ConnectionState.AuthFailed -> "Auth failed"
-        is ConnectionState.Error -> "Offline · Connect"
-        ConnectionState.Connected -> if (state.demoMode) "Demo · Connected" else "Live HA"
-        ConnectionState.Demo -> if (state.demoMode) "Demo · Connect" else "Connect"
+        is ConnectionState.Error -> "Offline"
+        ConnectionState.Connected -> "Connected"
+        ConnectionState.Demo -> "Demo"
     }
-    val backend = if (state.demoMode && state.connection == ConnectionState.Demo) {
-        "Demo mode · simulated controls"
+    val subtitle = if (state.demoMode) {
+        "Demo mode · simulated robot"
     } else {
         state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
     }
@@ -174,33 +172,51 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
-            val deviceLabel = state.capabilities.deviceName
-                ?: if (state.demoMode) "X50 Ultra Complete" else "Dreame robot vacuum"
             Text(
-                "$deviceLabel · $backend",
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
-    val pillBlock: @Composable () -> Unit = {
-        Box(modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onOpenConnection)) {
-            StatusPill(
-                text = connectionLabel,
-                containerColor = when (state.connection) {
-                    ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.errorContainer
-                    ConnectionState.Connected -> MaterialTheme.colorScheme.primaryContainer
-                    ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.secondaryContainer
-                    ConnectionState.Demo -> MaterialTheme.colorScheme.tertiaryContainer
-                },
-                contentColor = when (state.connection) {
-                    ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.onErrorContainer
-                    ConnectionState.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
-                    ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.onSecondaryContainer
-                    ConnectionState.Demo -> MaterialTheme.colorScheme.onTertiaryContainer
-                },
-                leadingDot = true,
-            )
+    val actionBlock: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (state.demoMode) {
+                StatusPill(
+                    text = "Demo",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    leadingDot = true,
+                )
+                TextButton(onClick = onOpenConnection, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                    Text("Connect")
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onOpenConnection),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    StatusPill(
+                        text = connectionLabel,
+                        containerColor = when (state.connection) {
+                            ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.errorContainer
+                            ConnectionState.Connected -> MaterialTheme.colorScheme.primaryContainer
+                            ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.secondaryContainer
+                            ConnectionState.Demo -> MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        contentColor = when (state.connection) {
+                            ConnectionState.AuthFailed, is ConnectionState.Error -> MaterialTheme.colorScheme.onErrorContainer
+                            ConnectionState.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            ConnectionState.Connecting, ConnectionState.Reconnecting -> MaterialTheme.colorScheme.onSecondaryContainer
+                            ConnectionState.Demo -> MaterialTheme.colorScheme.onTertiaryContainer
+                        },
+                        leadingDot = true,
+                    )
+                }
+            }
         }
     }
     if (largeText) {
@@ -209,7 +225,7 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             titleBlock()
-            pillBlock()
+            actionBlock()
         }
     } else {
         Row(
@@ -218,7 +234,7 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.weight(1f)) { titleBlock() }
-            pillBlock()
+            actionBlock()
         }
     }
 }
@@ -262,7 +278,14 @@ private val HeroErrorDeep = Color(0xFF4B1B1B)
 private val HeroErrorMid = Color(0xFF7A2A24)
 
 @Composable
-private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: () -> Unit, onDock: () -> Unit, onStopStation: () -> Unit) {
+private fun RobotHeroCard(
+    state: DreamineUiState,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onDock: () -> Unit,
+    onStopStation: () -> Unit,
+    onOpenMap: () -> Unit,
+) {
     val robot = state.robot
     val motion = DreamineTheme.motion
     val isBusy = robot.activity == RobotActivity.Cleaning || robot.activity == RobotActivity.Paused
@@ -272,13 +295,19 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
     val headline = when {
         isError -> "Needs attention"
         dockCycle -> "Dock cycle active"
+        robot.activity == RobotActivity.Docked || robot.activity == RobotActivity.Charging -> "Ready to clean"
         else -> robot.activity.label
     }
     val heroTitle = if (dockCycle) robot.stationBusyLabel?.substringBefore(" · ") ?: "Dock cycle active" else robot.name
+    val targetReady = state.cleanTargetReady
+    val lastClean = robot.lastCleanLabel.let {
+        if (it.startsWith("Last clean", ignoreCase = true)) it else "Last clean · $it"
+    }
     val statusLine = when {
+        isError -> robot.faultMessage ?: "Check the robot in Home Assistant"
         isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
-        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before cleaning · ${robot.batteryPercent}% battery"
-        else -> (robot.faultMessage ?: "Dock idle · ready") + " · ${robot.batteryPercent}% battery"
+        dockCycle -> robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() } ?: "Station cycle active"
+        else -> "${state.cleanType.label} · ${state.cleanTargetSummary}"
     }
     val largeText = LocalDensity.current.fontScale >= 1.4f
     val heroBrush = if (isError) Brush.linearGradient(listOf(HeroErrorDeep, HeroErrorMid)) else Brush.linearGradient(listOf(HeroDeep, HeroMid))
@@ -357,7 +386,7 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        if (isError) robot.faultMessage ?: "Open Home Assistant for the fault details" else robot.lastCleanLabel,
+                        if (isError) robot.faultMessage ?: "Open Home Assistant for the fault details" else lastClean,
                         style = MaterialTheme.typography.bodySmall,
                         color = HeroText.copy(alpha = 0.9f),
                     )
@@ -404,7 +433,7 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                     }
                 } else {
                     Button(
-                        onClick = onStart,
+                        onClick = if (targetReady) onStart else onOpenMap,
                         enabled = robot.activity != RobotActivity.Returning,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -414,9 +443,9 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                             disabledContentColor = HeroDeep.copy(alpha = 0.62f),
                         ),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Icon(if (targetReady) Icons.Rounded.PlayArrow else Icons.Rounded.Map, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (robot.activity == RobotActivity.Returning) "Returning…" else state.cleanActionLabel)
+                        Text(if (robot.activity == RobotActivity.Returning) "Returning…" else state.cleanTargetActionLabel)
                     }
                     if (!isOnDock && robot.activity != RobotActivity.Returning) {
                         FilledTonalButton(
@@ -649,18 +678,20 @@ private fun QuickScopeCard(state: DreamineUiState, onSelectScope: (CleanScope) -
 private fun MapCard(state: DreamineUiState, onOpenMap: () -> Unit) {
     DreamineCard(contentPadding = PaddingValues(14.dp)) {
         SectionHeader(
-            title = "Live map",
+            title = "Floor map",
             subtitle = "${state.currentMap.name} · ${state.currentMap.rooms.size} rooms",
             trailing = {
-                TextButton(onClick = onOpenMap) { Text("Open map") }
+                TextButton(onClick = onOpenMap, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Open map") }
             },
         )
         DreamineMapCanvas(
             map = state.currentMap,
-            selectedRoomIds = state.selectedRoomIds,
+            selectedRoomIds = if (state.cleanScope == CleanScope.Rooms) state.selectedRoomIds else emptySet(),
             editTool = MapEditTool.None,
             findRobotActive = state.findRobotActive,
             mapImage = state.mapImage,
+            cleanZone = if (state.cleanScope == CleanScope.Zone) state.cleanZone else null,
+            cleanSpot = if (state.cleanScope == CleanScope.Spot) state.cleanSpot else null,
             onRoomTap = { onOpenMap() },
             modifier = Modifier.fillMaxWidth().height(230.dp),
             compact = true,
@@ -674,10 +705,10 @@ private fun MapCard(state: DreamineUiState, onOpenMap: () -> Unit) {
 private fun ConsumablesCard(state: DreamineUiState, onOpenDetail: (DetailTarget) -> Unit) {
     DreamineCard(contentPadding = PaddingValues(14.dp)) {
         SectionHeader(
-            title = "Consumables",
+            title = "Parts & maintenance",
             subtitle = run { val low = state.consumables.count { it.isLow }; if (low == 0) "All parts healthy" else quantityText(dev.rock3r.dreamine.R.plurals.parts_need_attention, low) },
             trailing = {
-                TextButton(onClick = { onOpenDetail(DetailTarget.Consumables) }) { Text("View all") }
+                TextButton(onClick = { onOpenDetail(DetailTarget.Consumables) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("View care") }
             },
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -725,9 +756,9 @@ fun ConsumableMini(item: Consumable, modifier: Modifier = Modifier) {
 private fun DockCard(state: DreamineUiState, onOpenDetail: (DetailTarget) -> Unit) {
     DreamineCard {
         SectionHeader(
-            title = "Dock & station",
-            subtitle = state.robot.stationBusyLabel ?: "Ready on dock",
-            trailing = { TextButton(onClick = { onOpenDetail(DetailTarget.Dock) }) { Text("Settings") } },
+            title = "Dock",
+            subtitle = state.robot.stationBusyLabel ?: "Ready to clean",
+            trailing = { TextButton(onClick = { onOpenDetail(DetailTarget.Dock) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Open") } },
         )
         if (state.robot.stationBusyLabel != null) {
             LinearValueBar(value = state.robot.stationProgress, color = MaterialTheme.colorScheme.tertiary)

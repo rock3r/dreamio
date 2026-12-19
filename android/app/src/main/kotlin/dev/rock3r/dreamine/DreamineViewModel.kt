@@ -487,7 +487,14 @@ class DreamineViewModel(
         if (!current.demoMode) sendCommand(BackendCommand.SetCleanType(type))
     }
 
-    fun setCleanScope(scope: CleanScope) = update { it.copy(cleanScope = scope) }
+    fun setCleanScope(scope: CleanScope) = update { state ->
+        val tool = when (scope) {
+            CleanScope.Zone -> MapEditTool.Zone
+            CleanScope.Spot -> MapEditTool.Spot
+            else -> if (state.mapEditTool == MapEditTool.Zone || state.mapEditTool == MapEditTool.Spot) MapEditTool.None else state.mapEditTool
+        }
+        state.copy(cleanScope = scope, mapEditTool = tool)
+    }
 
     fun setSuction(level: SuctionLevel) {
         update { it.copy(suction = level) }
@@ -698,7 +705,14 @@ class DreamineViewModel(
         mapSyncTail = job
     }
 
-    fun setMapEditTool(tool: MapEditTool) = update { it.copy(mapEditTool = tool) }
+    fun setMapEditTool(tool: MapEditTool) = update { state ->
+        val scope = when (tool) {
+            MapEditTool.Zone -> CleanScope.Zone
+            MapEditTool.Spot -> CleanScope.Spot
+            else -> state.cleanScope
+        }
+        state.copy(mapEditTool = tool, cleanScope = scope)
+    }
 
     fun setCleanZone(rect: MapRect) {
         update { it.copy(cleanZone = rect.normalized(), cleanScope = CleanScope.Zone, mapEditTool = MapEditTool.None) }

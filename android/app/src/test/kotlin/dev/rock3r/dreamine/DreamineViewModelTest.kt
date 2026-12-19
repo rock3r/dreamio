@@ -510,16 +510,16 @@ class DreamineViewModelTest {
 
     @Test
     fun cleanActionLabelNamesTheActiveScope() {
-        assertEquals("Clean whole home", viewModel.uiState.value.cleanActionLabel)
+        assertEquals("Clean entire floor", viewModel.uiState.value.cleanActionLabel)
         viewModel.setCleanScope(CleanScope.Rooms)
-        assertEquals("Select rooms", viewModel.uiState.value.cleanActionLabel)
+        assertEquals("Choose rooms", viewModel.uiState.value.cleanActionLabel)
         viewModel.toggleRoom(1)
         viewModel.toggleRoom(3)
         assertEquals("Clean 2 rooms", viewModel.uiState.value.cleanActionLabel)
         viewModel.toggleRoomForCleaning(1)
         viewModel.toggleRoomForCleaning(3)
         assertEquals(CleanScope.Rooms, viewModel.uiState.value.cleanScope)
-        assertEquals("Select rooms", viewModel.uiState.value.cleanActionLabel)
+        assertEquals("Choose rooms", viewModel.uiState.value.cleanActionLabel)
         viewModel.setCleanScope(CleanScope.Zone)
         assertEquals("Clean zone", viewModel.uiState.value.cleanActionLabel)
         viewModel.setCleanScope(CleanScope.Spot)

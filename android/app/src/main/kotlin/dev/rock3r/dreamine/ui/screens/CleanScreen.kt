@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -133,10 +134,7 @@ fun CleanScreen(
         val scroll = rememberScrollState()
         val left: @Composable (Modifier) -> Unit = { m ->
             Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ScreenHeader(
-                    title = "Clean",
-                    subtitle = "Choose what, where and how the robot cleans",
-                )
+                ScreenHeader(title = "Clean")
                 CleanTypeCard(state.cleanType, state.cleanTypeEditable, onSetType)
                 ScopeCard(state, onSetScope, onToggleRoom, onOpenMap)
             }
@@ -144,12 +142,12 @@ fun CleanScreen(
         val right: @Composable (Modifier) -> Unit = { m ->
             Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (wide) Spacer(Modifier.height(12.dp))
+                SchedulesCard(state.schedules, onToggleSchedule, onSaveSchedule, onDeleteSchedule, live = !state.demoMode)
                 SettingsCard(
                     state,
                     onSetSuction, onSetWater, onSetHumidity, onSetPasses,
                     onSetCleanGenius, onSetEdge, onSetCarpetBoost, onSetObstacle, onSetOrder,
                 )
-                SchedulesCard(state.schedules, onToggleSchedule, onSaveSchedule, onDeleteSchedule, live = !state.demoMode)
             }
         }
         Column(modifier = Modifier.fillMaxSize()) {
@@ -183,6 +181,7 @@ fun CleanScreen(
                 state = state,
                 onStart = onStart,
                 onPause = onPause,
+                onOpenMap = onOpenMap,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (wide) 16.dp else 12.dp),
             )
         }
@@ -194,8 +193,8 @@ private fun CleanTypeCard(selected: CleanType, editable: Boolean, onSelect: (Cle
     val motion = DreamineTheme.motion
     DreamineCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         SectionHeader(
-            title = "Cleaning type",
-            subtitle = if (editable) "Pick the action for this run" else "Read-only here · set the cleaning mode on the robot",
+            title = "Cleaning method",
+            subtitle = if (editable) null else "View only · change it on the robot",
         )
         val stacked = LocalDensity.current.fontScale >= 1.3f
         val rows = if (stacked) CleanType.entries.map { listOf(it) } else CleanType.entries.chunked(2)
@@ -275,7 +274,7 @@ private fun ScopeCard(
         when (state.cleanScope) {
             CleanScope.WholeHome -> {
                 Text(
-                    "Whole home covers all ${state.currentMap.rooms.size} rooms on ${state.currentMap.name}. Map limits and no-go zones are respected.",
+                    "All ${state.currentMap.rooms.size} rooms on ${state.currentMap.name}.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -350,10 +349,18 @@ private fun SettingsCard(
 ) {
     val motion = DreamineTheme.motion
     DreamineCard {
-        SectionHeader(title = "Cleaning settings", subtitle = "Suction, water and behavior")
+        SectionHeader(title = "Cleaning options")
+        if (!state.demoMode) {
+            Text(
+                "Changes apply to the robot immediately.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         ToggleRow(
-            title = "CleanGenius",
-            subtitle = "Adjusts suction and water automatically by floor type",
+            title = "Automatic settings",
+            subtitle = "CleanGenius adjusts suction and moisture automatically",
             checked = state.cleanGenius,
             onCheckedChange = onSetCleanGenius,
         )
@@ -366,13 +373,10 @@ private fun SettingsCard(
         ) { auto ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (auto) {
-                    InfoBanner(
-                        "Automatic mode: " + listOfNotNull(
-                            "suction ${state.suction.label.lowercase()}".takeIf { usesSuction },
-                            "water ${state.waterLevel.label.lowercase()}".takeIf { usesWater && state.demoMode },
-                            "mop ${state.mopHumidity.label.lowercase()}".takeIf { usesWater },
-                        ).joinToString(" · "),
-                        tone = BannerTone.Success,
+                    Text(
+                        "The robot adjusts suction and moisture for each floor type.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     if (usesSuction) {
@@ -405,7 +409,7 @@ private fun SettingsCard(
                 }
             }
         }
-        SettingLabel("Clean passes")
+        SettingLabel("Number of passes")
         val canSetPasses = passesEnabled(state.demoMode, state.cleanScope)
         OptionChips(
             options = listOf(1, 2),
@@ -425,7 +429,7 @@ private fun SettingsCard(
         Spacer(Modifier.height(12.dp))
         val supportedRoutes = CleanOrder.entries.filter { state.capabilities.supportsRoute(it) }
         if (supportedRoutes.isNotEmpty()) {
-            SettingLabel("Route order")
+            SettingLabel("Cleaning route")
             OptionChips(
                 options = supportedRoutes,
                 selected = state.cleanOrder.takeIf { it in supportedRoutes } ?: supportedRoutes.first(),
@@ -467,16 +471,12 @@ private fun SummaryCard(
     state: DreamineUiState,
     onStart: () -> Unit,
     onPause: () -> Unit,
+    onOpenMap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val busy = state.robot.activity == RobotActivity.Cleaning || state.robot.activity == RobotActivity.Paused
     val dockCycle = state.robot.dockCycleActive
-    val ready = !dockCycle && when (state.cleanScope) {
-        CleanScope.WholeHome -> true
-        CleanScope.Rooms -> state.selectedRoomIds.isNotEmpty()
-        CleanScope.Zone -> state.cleanZone != null
-        CleanScope.Spot -> state.cleanSpot != null
-    }
+    val ready = !dockCycle && state.cleanTargetReady
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -492,13 +492,13 @@ private fun SummaryCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    state.cleanActionLabel,
+                    state.cleanTargetSummary,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
                 Text(
-                    if (dockCycle) "Dock cycle running · stop it on Home or Dock before cleaning" else state.cleanType.label,
+                    if (dockCycle) "Dock cycle running · wait for it to finish before cleaning" else state.cleanType.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                     maxLines = 2,
@@ -516,18 +516,18 @@ private fun SummaryCard(
                 }
             } else {
                 Button(
-                    onClick = onStart,
-                    enabled = ready,
+                    onClick = if (ready) onStart else onOpenMap,
+                    enabled = !dockCycle,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    Icon(if (ready) Icons.Rounded.PlayArrow else Icons.Rounded.Map, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(
                         when {
                             dockCycle -> "Dock busy"
-                            !ready -> "Select target"
-                            else -> state.cleanActionLabel
+                            ready -> state.cleanActionLabel
+                            else -> state.cleanTargetActionLabel
                         },
                     )
                 }
@@ -551,13 +551,12 @@ private fun SchedulesCard(
     var deleteId by rememberSaveable { mutableStateOf<Int?>(null) }
     var timeDraft by rememberSaveable { mutableStateOf("08:30") }
     var daysMask by rememberSaveable { mutableStateOf(127) }
-    var summaryDraft by rememberSaveable { mutableStateOf("Whole home · Vacuum & mop") }
+    var summaryDraft by rememberSaveable { mutableStateOf("Entire floor · Vacuum & mop") }
 
     val dayLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val summaryOptions = listOf(
-        "Whole home · Vacuum & mop",
-        "Whole home · Vacuum",
-        "Selected rooms · Vacuum & mop",
+        "Entire floor · Vacuum & mop",
+        "Entire floor · Vacuum",
         "Dock only · Wash & dry",
     ).let { base -> if (summaryDraft.isNotBlank() && summaryDraft !in base) base + summaryDraft else base }
 
@@ -566,7 +565,7 @@ private fun SchedulesCard(
         editingId = item?.id
         timeDraft = item?.time ?: "08:30"
         daysMask = parseDaysMask(item?.days ?: "Daily")
-        summaryDraft = item?.summary ?: "Whole home · Vacuum & mop"
+        summaryDraft = item?.summary ?: "Entire floor · Vacuum & mop"
         showDialog = true
     }
 
@@ -582,11 +581,15 @@ private fun SchedulesCard(
             onDismissRequest = { showDialog = false },
             title = { Text(if (editingId == null) "Add schedule" else "Edit schedule") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("When", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FilledTonalButton(
                         onClick = { openTimePicker() },
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Time · $timeDraft") }
+                    ) { Text(timeDraft) }
                     Text("Repeat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         dayLabels.forEachIndexed { index, label ->
@@ -595,6 +598,9 @@ private fun SchedulesCard(
                                 selected = selected,
                                 onClick = { daysMask = daysMask xor (1 shl index) },
                                 label = { Text(label) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             )
                         }
@@ -659,7 +665,7 @@ private fun SchedulesCard(
 
     DreamineCard {
         if (live) {
-            InfoBanner("Schedules reported by Home Assistant are read-only here.", tone = BannerTone.Info)
+            InfoBanner("Schedules are read-only in Home Assistant mode.", tone = BannerTone.Info)
             Spacer(Modifier.height(10.dp))
         }
         SectionHeader(
@@ -676,43 +682,53 @@ private fun SchedulesCard(
             } else null,
         )
         schedules.forEach { item ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(48.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(item.time.take(2), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(item.time.drop(3), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.defaultMinSize(minWidth = 68.dp, minHeight = 48.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(item.time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(item.days, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                     Text(item.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { openEditor(item) }, enabled = !live) { Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule ${item.time}") }
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = item.enabled,
-                    onCheckedChange = { onToggle(item.id) },
-                    enabled = !live,
-                    modifier = Modifier.semantics { contentDescription = "Toggle schedule ${item.time}" },
-                )
+                if (!live) {
+                    IconButton(onClick = { openEditor(item) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule ${item.time}") }
+                    Switch(
+                        checked = item.enabled,
+                        onCheckedChange = { onToggle(item.id) },
+                        modifier = Modifier.semantics { contentDescription = "Toggle schedule ${item.time}" },
+                    )
+                } else {
+                    Text(
+                        if (item.enabled) "On" else "Off",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
-private fun parseDaysMask(days: String): Int {
+internal fun parseDaysMask(days: String): Int {
     val d = days.lowercase()
-    return when {
-        "daily" in d -> 127
-        "weekday" in d || "mon–fri" in d || "mon-fri" in d -> 31
-        "weekend" in d || (d.contains("sat") && d.contains("sun") && !d.contains("mon")) -> 96
-        else -> {
-            val tokens = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-            var mask = 0
-            tokens.forEachIndexed { i, t -> if (d.contains(t)) mask = mask or (1 shl i) }
-            if (mask == 0) 127 else mask
+    if ("daily" in d || "every day" in d) return 127
+    if ("weekday" in d || "mon–fri" in d || "mon-fri" in d) return 31
+    if ("weekend" in d) return 96
+    val tokens = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    var mask = 0
+    Regex("[a-z]+").findAll(d).forEach { match ->
+        val token = match.value
+        tokens.forEachIndexed { i, t ->
+            if (token.startsWith(t)) mask = mask or (1 shl i)
         }
     }
+    return if (mask != 0) mask else 127
 }
 
 private fun formatDays(mask: Int): String {

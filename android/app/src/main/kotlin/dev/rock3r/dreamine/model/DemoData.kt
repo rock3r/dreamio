@@ -81,17 +81,17 @@ object DemoData {
     )
 
     val schedules = listOf(
-        ScheduleItem(1, "08:30", "Mon–Fri", "Whole home · Vacuum & mop", true),
+        ScheduleItem(1, "08:30", "Mon–Fri", "Entire floor · Vacuum & mop", true),
         ScheduleItem(2, "13:00", "Sat, Sun", "Living room + Kitchen · Vacuum", true),
         ScheduleItem(3, "22:30", "Daily", "Dock wash & dry only", false),
     )
 
     val history = listOf(
-        CleaningHistoryEntry(1, "Today, 09:12", 78.4f, 41, "Vacuum & mop · Whole home"),
+        CleaningHistoryEntry(1, "Today, 09:12", 78.4f, 41, "Vacuum & mop · Entire floor"),
         CleaningHistoryEntry(2, "Yesterday, 18:04", 34.2f, 19, "Vacuum · Living Room + Kitchen"),
-        CleaningHistoryEntry(3, "Yesterday, 08:30", 86.0f, 47, "Vacuum & mop · Whole home"),
+        CleaningHistoryEntry(3, "Yesterday, 08:30", 86.0f, 47, "Vacuum & mop · Entire floor"),
         CleaningHistoryEntry(4, "16 Dec, 13:00", 42.8f, 24, "Mop · Living Room + Kitchen"),
-        CleaningHistoryEntry(5, "15 Dec, 08:31", 86.0f, 46, "Sweep, then mop · Whole home"),
+        CleaningHistoryEntry(5, "15 Dec, 08:31", 86.0f, 46, "Vacuum, then mop · Entire floor"),
     )
 
     val wifiSamples = listOf(

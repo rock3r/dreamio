@@ -1,5 +1,7 @@
 package dev.rock3r.dreamine.ui.screens
 
+import android.app.TimePickerDialog
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -152,12 +154,12 @@ private fun DetailScaffold(
 @Composable
 fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -> Unit, showBack: Boolean = true) {
     val caps = state.capabilities
-    DetailScaffold("Dock & station", "Wash, dry, empty and refill settings", onBack, showBack) {
+    DetailScaffold("Dock", "Actions, supplies and automatic behavior", onBack, showBack) {
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Station status", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-                    Text(state.robot.stationBusyLabel ?: "Idle on dock", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(state.robot.stationBusyLabel ?: "Ready to clean", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("Battery ${state.robot.batteryPercent}% · ${batteryChargingLabel(state.robot)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                 }
                 val modeBadge = when {
@@ -186,19 +188,19 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                     ) { Text("Stop cycle") }
                 }
                 FilledTonalButton(onClick = { viewModel.stationAction("Washing mops", StationCommand.WashMops) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Wash mops") }
-                FilledTonalButton(onClick = { viewModel.stationAction("Emptying dust", StationCommand.EmptyDust) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Empty dust") }
+                FilledTonalButton(onClick = { viewModel.stationAction("Emptying dustbin", StationCommand.EmptyDust) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Empty dustbin") }
                 FilledTonalButton(onClick = { viewModel.stationAction("Drying mops · ${state.dock.dryMinutes} min", StationCommand.DryMops) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Dry mops") }
                 FilledTonalButton(
                     onClick = { viewModel.stationAction("Emptying waste water", StationCommand.EmptyWater) },
                     enabled = caps.supportsWaterTankDrain && (!caps.supportsDirtyWaterTankStatus || state.dock.dirtyWaterTank != "Not installed"),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) { Text("Empty water") }
-                FilledTonalButton(onClick = { viewModel.stationAction("Self-cleaning base station", StationCommand.SelfClean) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Clean base") }
+                ) { Text("Drain dirty water") }
+                FilledTonalButton(onClick = { viewModel.stationAction("Self-cleaning dock", StationCommand.SelfClean) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Clean dock") }
             }
         }
         DreamineCard {
             val supplies = dockSupplyRows(state.dock, caps)
-            SectionHeader(title = "Tank & supplies", subtitle = "Live status reported by the dock")
+            SectionHeader(title = "Tank & supplies", subtitle = if (state.demoMode) "Simulated dock status" else "Reported by Home Assistant")
             InfoRow("Clean water tank", supplies.cleanWaterTank)
             InfoRow("Dirty water tank", supplies.dirtyWaterTank)
             InfoRow("Dust bag", supplies.dustBag)
@@ -222,13 +224,13 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
             }
             ToggleRow("Auto refill", "Refill the water tank from the dock supply", state.dock.autoRefill, viewModel::setAutoRefill)
             if (caps.supportsDetergentMix) {
-                ToggleRow("Detergent added", "Mix detergent during mop washing", state.dock.detergentAdded, viewModel::setDetergentAdded)
+                ToggleRow("Use detergent", "Mix detergent during mop washing", state.dock.detergentAdded, viewModel::setDetergentAdded)
             }
             if (caps.supportsWaterTemperature) {
                 ToggleRow("Hot water wash", "Use heated water for pad washing", state.dock.hotWaterWash, viewModel::setHotWaterWash)
             }
             if (caps.supportsSilentDry) {
-                ToggleRow("Silent dry", "Run drying quietly", state.dock.silentDry, viewModel::setSilentDry, enabled = state.dock.autoDry)
+                ToggleRow("Quiet drying", "Run drying quietly", state.dock.silentDry, viewModel::setSilentDry, enabled = state.dock.autoDry)
             }
         }
         val showAutoEmptyFreq = caps.autoEmptyModeOptions.isNotEmpty()
@@ -238,7 +240,7 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
         val showMopWashLevel = caps.mopWashLevelOptions.isNotEmpty()
         if (showAutoEmptyFreq || showMopWashFreq || selfCleanRange != null || showStationMode || showMopWashLevel) {
             DreamineCard {
-                SectionHeader(title = "Station frequencies & mode", subtitle = "How often the dock empties, washes and dries")
+                SectionHeader(title = "Automatic behavior", subtitle = "How the dock empties, washes and dries")
                 var hasPrevious = false
                 if (showAutoEmptyFreq) {
                     val emptyLabels = caps.autoEmptyModeOptions.map { RobotCapabilities.autoEmptyModeLabel(it) }
@@ -276,7 +278,7 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                 }
                 if (showStationMode) {
                     if (hasPrevious) Spacer(Modifier.height(12.dp))
-                    SettingLabel("Station washing mode")
+                    SettingLabel("Wash mode")
                     OptionChips(
                         options = listOf("Light", "Standard", "Deep"),
                         selected = state.dock.stationMode,
@@ -301,11 +303,11 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
         val showDryingTime = caps.dryingTimeOptions.isNotEmpty()
         if (showWaterTemp || showDryingTime) {
             DreamineCard {
-                SectionHeader(title = "Temperatures & timing", subtitle = "Dock cycle parameters")
+                SectionHeader(title = "Temperature & drying")
                 if (showWaterTemp) {
                     if (state.dock.hotWaterWash) {
                         ValueSliderRow(
-                            title = "Wash temperature",
+                            title = "Water temperature",
                             valueLabel = "${state.dock.waterTemperatureC} °C",
                             onDecrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC - 5) },
                             onIncrease = { viewModel.setWaterTemperature(state.dock.waterTemperatureC + 5) },
@@ -313,13 +315,13 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                             canIncrease = state.dock.waterTemperatureC < 80,
                         )
                     } else {
-                        InfoRow("Wash temperature", "Off · hot water wash disabled")
+                        InfoRow("Water temperature", "Off · hot water wash disabled")
                     }
                 }
                 if (showDryingTime) {
                     if (state.dock.autoDry) {
                         ValueSliderRow(
-                            title = "Dry duration",
+                            title = "Drying time",
                             valueLabel = "${state.dock.dryMinutes} min",
                             onDecrease = { viewModel.setDryMinutes(state.dock.dryMinutes - 10) },
                             onIncrease = { viewModel.setDryMinutes(state.dock.dryMinutes + 10) },
@@ -327,7 +329,7 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                             canIncrease = state.dock.dryMinutes < 240,
                         )
                     } else {
-                        InfoRow("Dry duration", "Off · auto dry disabled")
+                        InfoRow("Drying time", "Off · auto dry disabled")
                     }
                 }
             }
@@ -342,7 +344,7 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
     var pendingResetId by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingResetAll by rememberSaveable { mutableStateOf(false) }
     val pendingReset = pendingResetId?.let { id -> state.consumables.firstOrNull { it.id == id } }
-    DetailScaffold("Consumables", "Remaining life and resets", onBack, showBack) {
+    DetailScaffold("Parts & maintenance", "Estimated life and counter resets", onBack, showBack) {
         val sortedConsumables = state.consumables.sortedBy { it.remainingPercent }
         val low = state.consumables.count { it.isLow }
         DreamineCard(containerColor = if (low > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer) {
@@ -354,7 +356,7 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                 )
                 Column(Modifier.weight(1f)) {
                     Text(if (low > 0) quantityText(dev.rock3r.dreamine.R.plurals.parts_need_attention, low) else "All parts healthy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = if (low > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (state.demoMode) "Resets are recorded locally on the robot" else "Resets are sent to Home Assistant", style = MaterialTheme.typography.bodySmall, color = (if (low > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer).copy(alpha = 0.8f))
+                    Text(if (state.demoMode) "Demo · counter resets are simulated" else "Reset counters are sent to Home Assistant", style = MaterialTheme.typography.bodySmall, color = (if (low > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer).copy(alpha = 0.8f))
                 }
             }
         }
@@ -372,7 +374,7 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                             modifier = Modifier.size(58.dp),
                             ringColor = color,
                             strokeWidth = 6.dp,
-                            contentDescription = "${item.name} ${item.remainingPercent}% remaining",
+                            contentDescription = "${item.name}: ${item.remainingPercent}% estimated life remaining",
                         ) {
                             Text("${item.remainingPercent}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         }
@@ -380,13 +382,14 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                             Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                             Text(item.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (item.isLow) {
-                                Text("Replace or reset soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                Text("Replace soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         FilledTonalButton(
                             onClick = { pendingResetId = item.id },
                             enabled = item.remainingPercent < 100,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                .semantics { contentDescription = "Reset ${item.name} counter" },
                         ) { Text("Reset") }
                     }
                 }
@@ -394,13 +397,13 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
             TextButton(
                 onClick = { pendingResetAll = true },
                 modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp),
-            ) { Text("Reset all consumables") }
+            ) { Text("Reset all counters") }
         }
     }
     if (pendingResetAll) {
         AlertDialog(
             onDismissRequest = { pendingResetAll = false },
-            title = { Text("Reset all consumables?") },
+            title = { Text("Reset all counters?") },
             text = { Text("Mark every part as new. Reset only after actually replacing or cleaning the parts.") },
             confirmButton = { Button(
                 onClick = { viewModel.resetAllConsumables(); pendingResetAll = false },
@@ -412,8 +415,8 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
     pendingReset?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingResetId = null },
-            title = { Text("Reset ${item.name}?") },
-            text = { Text("This tells the robot the part is new. Reset only after replacing or cleaning it.") },
+            title = { Text("Replaced or cleaned ${item.name.lowercase()}?") },
+            text = { Text("Reset the counter only after replacing or cleaning this part.") },
             confirmButton = {
                 Button(
                     onClick = { viewModel.resetConsumable(item.id); pendingResetId = null },
@@ -430,11 +433,11 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
 @Composable
 fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -> Unit, showBack: Boolean = true) {
     val motion = DreamineTheme.motion
-    DetailScaffold("Firmware & OTA", "Local metadata watcher and update cache", onBack, showBack) {
+    DetailScaffold("Firmware updates", "Installed version and update checks", onBack, showBack) {
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Installed firmware", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                    Text("Installed version", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                     Text(state.ota.currentVersion, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
                         when {
@@ -456,47 +459,56 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
                             if (checking) {
                                 CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
                             } else {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                Icon(
+                                    if (state.ota.hasChecked) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp),
+                                )
                             }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = viewModel::checkOta,
-                enabled = !state.ota.checking && state.demoMode,
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(8.dp))
+            if (state.demoMode) {
+                Button(
+                    onClick = viewModel::checkOta,
+                    enabled = !state.ota.checking,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (state.ota.checking) "Checking…" else "Check for updates")
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    when {
-                        !state.demoMode -> "OTA sidecar not connected"
-                        state.ota.checking -> "Checking firmware metadata…"
-                        else -> "Check for firmware updates"
-                    },
+                    "Checks for updates but won't install them. Demo mode uses sample data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+            } else {
+                Text(
+                    "Home Assistant reports the installed version only.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
                 )
             }
         }
-        DreamineCard {
-            SectionHeader(title = "Release notes", subtitle = "${state.ota.firmwareType} · ${state.ota.currentVersion}")
-            Text(if (state.ota.hasChecked) state.ota.changelog else "Run a check to load firmware metadata and release notes.", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(10.dp))
-            SettingsRow("Last checked", if (state.ota.hasChecked) state.ota.lastCheckedLabel else "Never")
-            SettingsRow("Firmware channel", state.ota.firmwareType)
-            SettingsRow("Local image cache", state.ota.cachedImageVersion ?: "No newer image cached")
+        if (state.ota.hasChecked) {
+            DreamineCard {
+                SectionHeader(title = "Release notes", subtitle = "${state.ota.firmwareType} · ${state.ota.currentVersion}")
+                Text(state.ota.changelog, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                SettingsRow("Last checked", state.ota.lastCheckedLabel)
+                SettingsRow("Firmware channel", state.ota.firmwareType)
+                SettingsRow("Downloaded update", state.ota.cachedImageVersion ?: "None")
+            }
         }
         DreamineCard {
-            SectionHeader(title = "Local OTA sidecar", subtitle = state.ota.sidecarStatus)
+            SectionHeader(title = "Update checks", subtitle = state.ota.sidecarStatus)
             InfoBanner(state.ota.note)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "The sidecar polls the vendor cloud for firmware metadata and caches an image when a new release appears. Installing an update is not triggered from this screen yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -510,15 +522,15 @@ fun WifiScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
     pendingSsid?.let { ssid ->
         AlertDialog(
             onDismissRequest = { pendingSsid = null },
-            title = { Text("Switch Wi-Fi network?") },
-            text = { Text("Connecting the robot to $ssid can drop its LAN connection for a moment. If this is a live robot, make sure the dock can still reach it before switching.") },
+            title = { Text("Switch network?") },
+            text = { Text("Connect the simulated robot to $ssid? Demo Wi-Fi changes are local only.") },
             confirmButton = {
                 Button(onClick = { viewModel.connectWifi(ssid); pendingSsid = null }) { Text("Connect") }
             },
             dismissButton = { TextButton(onClick = { pendingSsid = null }) { Text("Cancel") } },
         )
     }
-    DetailScaffold("Wi-Fi management", "Connection, saved networks and signal map", onBack, showBack) {
+    DetailScaffold("Wi-Fi", if (state.demoMode) "Demo coverage · simulated signal map" else "Connection status", onBack, showBack) {
         if (!state.demoMode) {
             DreamineCard {
                 SectionHeader(title = "Not available in live mode", subtitle = "Home Assistant's REST API does not expose robot Wi-Fi scanning")
@@ -541,16 +553,21 @@ fun WifiScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
                     Text(wifi.connectedSsid, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text("${wifi.ipAddress} · ${wifi.band}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                StatusPill("${wifi.linkQualityPercent}%", containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                val strengthLabel = when {
+                    wifi.linkQualityPercent >= 75 -> "Strong"
+                    wifi.linkQualityPercent >= 50 -> "Fair"
+                    else -> "Weak"
+                }
+                StatusPill(strengthLabel, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Spacer(Modifier.height(14.dp))
             LinearValueBar(wifi.linkQualityPercent / 100f, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(10.dp))
             InfoRow("MAC address", wifi.mac)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                InfoCell("Channel", wifi.channel, Modifier.weight(1f))
-                InfoCell("Quality", "${wifi.linkQualityPercent}%", Modifier.weight(1f))
+                InfoCell("Router channel", wifi.channel, Modifier.weight(1f))
                 InfoCell("Signal", "${wifi.rssiDbm} dBm", Modifier.weight(1f))
+                InfoCell("Network", wifi.band, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             FilledTonalButton(onClick = viewModel::refreshWifi, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
@@ -560,7 +577,7 @@ fun WifiScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
             }
         }
         DreamineCard {
-            SectionHeader(title = "Wi-Fi signal map", subtitle = "Measured signal overlaid on ${state.currentMap.name}")
+            SectionHeader(title = "Signal map", subtitle = "Signal samples on ${state.currentMap.name}")
             WifiSignalMap(wifi, state.currentMap, Modifier.fillMaxWidth().height(280.dp))
             Spacer(Modifier.height(10.dp))
             InfoBanner(wifi.recommendation, tone = BannerTone.Success)
@@ -575,13 +592,13 @@ fun WifiScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
             val fair = wifi.signalSamples.count { it.strength > 0.55f && it.strength <= 0.8f }
             val weak = wifi.signalSamples.count { it.strength <= 0.55f }
             Text(
-                "Measured rooms: $strong strong · $fair fair · $weak weak signal. Unmeasured rooms are unknown.",
+                "${wifi.signalSamples.size} measurement points: $strong strong · $fair fair · $weak weak.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         DreamineCard {
-            SectionHeader(title = "Saved networks", subtitle = "Switch the robot to a known network")
+            SectionHeader(title = "Saved networks")
             wifi.savedNetworks.forEach { network ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
@@ -705,7 +722,14 @@ fun MatterScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: (
             dismissButton = { TextButton(onClick = { pendingUnpair = false }) { Text("Cancel") } },
         )
     }
-    DetailScaffold("Matter", "Local Matter bridge status and pairing", onBack, showBack) {
+    DetailScaffold("Matter", "Local Matter bridge", onBack, showBack) {
+        if (!state.matter.available) {
+            DreamineCard {
+                SectionHeader(title = "Unavailable with this connection", subtitle = "Home Assistant REST does not expose the Matter bridge")
+                Text("Matter pairing becomes available with a local broker connection.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@DetailScaffold
+        }
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), modifier = Modifier.size(52.dp)) {
@@ -714,27 +738,18 @@ fun MatterScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: (
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Matter bridge", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (state.matter.paired) "Paired" else "Not paired", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(state.matter.bridgeName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                     Text(state.matter.version, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                 }
-                StatusPill(
-                    if (state.matter.paired) "Paired" else "Not paired",
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
             }
-        }
-        if (!state.matter.available) {
-            DreamineCard {
-                SectionHeader(title = "Not available", subtitle = "Matter bridge is not exposed by this broker right now")
-                Text("Enable Matter in the local bridge to pair Dreamine with Home Assistant or another controller.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            return@DetailScaffold
         }
         DreamineCard {
             val context = LocalContext.current
-            SectionHeader(title = "Pairing code", subtitle = "Use this code in Home Assistant or another Matter controller")
+            SectionHeader(
+                title = "Pairing code",
+                subtitle = if (state.demoMode) "Sample pairing code · demo only" else "Use this code in another Matter controller",
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer(Modifier.weight(1f)) {
                     Text(
@@ -758,7 +773,7 @@ fun MatterScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: (
                 Button(
                     onClick = viewModel::regenerateMatterCode,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
-                ) { Text("New code") }
+                ) { Text(if (state.matter.paired) "Add another controller" else "Generate code") }
                 OutlinedButton(
                     onClick = { if (state.matter.paired) pendingUnpair = true else viewModel.toggleMatterPaired() },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = if (state.matter.paired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
@@ -767,10 +782,14 @@ fun MatterScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: (
             }
         }
         DreamineCard {
-            SectionHeader(title = "How it works", subtitle = "Local-only Matter")
+            SectionHeader(title = "About Matter")
             Text(state.matter.note, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(10.dp))
-            InfoBanner("The local broker exposes Matter through Home Assistant. Keeping the robot offline from the vendor cloud does not disable local Matter control.")
+            Text(
+                "Matter control stays on your home network, even without the vendor cloud.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -798,25 +817,41 @@ fun FindRobotScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack
                     }
                 }
                 Text(
-                    if (state.findRobotActive) "Ringing in ${state.robot.currentRoom}" else "Robot is ready to locate",
+                    when {
+                        state.findRobotActive && state.demoMode -> "Ringing in ${state.robot.currentRoom}"
+                        state.findRobotActive -> "Finding your robot"
+                        else -> "Find your robot"
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (state.findRobotActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    if (state.findRobotActive) "The robot will stop automatically in a few seconds. Tap below to stop it now."
-                    else "The robot plays a sound and flashes its status light. The locator stops automatically after 12 seconds.",
+                    when {
+                        state.findRobotActive && state.demoMode -> "The robot stops automatically in a few seconds. Tap below to stop it now."
+                        state.findRobotActive -> "The locator stops automatically."
+                        else -> "The robot plays a sound and flashes its status light for 12 seconds."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = (if (state.findRobotActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.85f),
                 )
                 Button(
                     onClick = viewModel::toggleFindRobot,
+                    enabled = !state.findRobotActive || state.demoMode,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.findRobotActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         contentColor = if (state.findRobotActive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
                     ),
-                ) { Text(if (state.findRobotActive) "Stop locator" else "Ring robot") }
+                ) {
+                    Text(
+                        when {
+                            state.findRobotActive && state.demoMode -> "Stop locator"
+                            state.findRobotActive -> "Finding robot…"
+                            else -> "Find robot"
+                        },
+                    )
+                }
             }
         }
         DreamineCard {
@@ -846,14 +881,27 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
     var showDndDialog by rememberSaveable { mutableStateOf(false) }
     var startDraft by rememberSaveable { mutableStateOf(state.dndStart) }
     var endDraft by rememberSaveable { mutableStateOf(state.dndEnd) }
+    val context = LocalContext.current
+    fun pickTime(current: String, onPick: (String) -> Unit) {
+        val parts = current.split(":")
+        val hour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 22
+        val minute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        TimePickerDialog(context, { _, h, m -> onPick("%02d:%02d".format(h, m)) }, hour, minute, true).show()
+    }
     if (showDndDialog) {
         AlertDialog(
             onDismissRequest = { showDndDialog = false },
-            title = { Text("Do Not Disturb hours") },
+            title = { Text("Quiet hours") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = startDraft, onValueChange = { startDraft = it }, label = { Text("Start (HH:mm)") }, singleLine = true)
-                    OutlinedTextField(value = endDraft, onValueChange = { endDraft = it }, label = { Text("End (HH:mm)") }, singleLine = true)
+                    FilledTonalButton(
+                        onClick = { pickTime(startDraft) { startDraft = it } },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    ) { Text("Start · $startDraft") }
+                    FilledTonalButton(
+                        onClick = { pickTime(endDraft) { endDraft = it } },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    ) { Text("End · $endDraft") }
                 }
             },
             confirmButton = {
@@ -867,7 +915,10 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
     }
     DetailScaffold("Robot preferences", "Quiet hours, safety and voice controls", onBack, showBack) {
         DreamineCard {
-            SectionHeader(title = "Do Not Disturb", subtitle = "Quiet hours · ${state.dndStart}–${state.dndEnd}")
+            SectionHeader(
+                title = "Quiet hours",
+                subtitle = if (state.dndEnabled) "On · ${state.dndStart}–${state.dndEnd}" else "Off",
+            )
             ToggleRow("Quiet hours", "Mute prompts and reduce dock noise", state.dndEnabled, viewModel::setDnd)
             if (state.demoMode || state.capabilities.supportsDndTimes) {
                 OutlinedButton(
@@ -876,7 +927,7 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
                 ) { Text("Edit hours") }
             } else {
                 Text(
-                    "DND hours aren't writable through Home Assistant for this robot.",
+                    "Quiet hours can only be viewed here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -902,7 +953,7 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
         val carpetOptions = state.capabilities.carpetCleaningOptions.map { RobotCapabilities.carpetPolicyLabel(it) }
         if (carpetOptions.isNotEmpty()) {
             DreamineCard {
-                SectionHeader(title = "Carpet policy", subtitle = "Default behavior on detected carpets")
+                SectionHeader(title = "Carpet handling", subtitle = "When the robot detects carpet")
                 OptionChips(
                     options = carpetOptions,
                     selected = state.carpetPolicy,
@@ -918,7 +969,7 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
 
 @Composable
 fun HistoryScreen(state: DreamineUiState, onBack: () -> Unit, showBack: Boolean = true) {
-    DetailScaffold("Cleaning history", "Recent runs and recorded totals", onBack, showBack) {
+    DetailScaffold("History", "Recent cleans and totals", onBack, showBack) {
         if (state.history.isEmpty()) {
             DreamineCard {
                 if (!state.demoMode && !state.capabilities.hasCleaningHistory) {
@@ -936,16 +987,14 @@ fun HistoryScreen(state: DreamineUiState, onBack: () -> Unit, showBack: Boolean 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text("Recent cleanings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("${quantityText(dev.rock3r.dreamine.R.plurals.recent_runs, state.history.size)}${if (state.demoMode) "" else " · live from Home Assistant"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                            Text("Last ${state.history.size} cleans", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(if (state.demoMode) "Demo history" else "From Home Assistant", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
                         }
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
                     if (totalArea > 0f || totalMinutes > 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            HistoryStat("Recorded runs", state.history.size.toString(), Modifier.weight(1f))
-                            HistoryStat("Area", "%.0f m²".format(totalArea), Modifier.weight(1f))
-                            HistoryStat("Time", "${totalMinutes} min", Modifier.weight(1f))
+                            HistoryStat("Total area", "%.0f m²".format(totalArea), Modifier.weight(1f))
+                            HistoryStat("Total time", "${totalMinutes} min", Modifier.weight(1f))
                         }
                     }
                 }
@@ -954,9 +1003,19 @@ fun HistoryScreen(state: DreamineUiState, onBack: () -> Unit, showBack: Boolean 
                 state.history.forEach { entry ->
                     DreamineCard(contentPadding = PaddingValues(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(42.dp)) {
+                            val interrupted = entry.status.isNotBlank() && !entry.status.equals("Completed", ignoreCase = true)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (interrupted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(42.dp),
+                            ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                                    Icon(
+                                        if (interrupted) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = if (interrupted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                 }
                             }
                             Column(Modifier.weight(1f)) {
@@ -1000,17 +1059,25 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
     var vacuumEntity by rememberSaveable(config.mode, config.vacuumEntity) { mutableStateOf(config.vacuumEntity) }
     var cameraEntity by rememberSaveable(config.mode, config.cameraEntity) { mutableStateOf(config.cameraEntity) }
     var showToken by rememberSaveable { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val connection = state.connection
-    DetailScaffold("Device information", "Identity, firmware and backend connection", onBack, showBack) {
+    DetailScaffold("Robot & connection", "Home Assistant setup and robot details", onBack, showBack) {
         DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(info.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text(info.model, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("Region ${info.region} · ${info.connectionLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                val detail = listOfNotNull(
+                    info.region.takeIf { it.isNotBlank() && it != "—" }?.let { "Region $it" },
+                    info.connectionLabel,
+                ).joinToString(" · ")
+                if (detail.isNotBlank()) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+                }
             }
         }
         DreamineCard {
-            SectionHeader(title = "Backend connection", subtitle = when (connection) {
+            SectionHeader(title = "Home Assistant connection", subtitle = when (connection) {
                 ConnectionState.Demo -> "Demo state · controls are simulated"
                 ConnectionState.Connecting -> "Connecting and testing the token…"
                 ConnectionState.Connected -> "Live · polling the real vacuum through Home Assistant"
@@ -1031,7 +1098,7 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                 contentColor = if (connection == ConnectionState.Connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(10.dp))
-            InfoBanner("Connect to Home Assistant to test on the live robot without changing its cloud setup. Status and map are read live; controls call the existing integration.", tone = BannerTone.Info)
+            InfoBanner("Connect to Home Assistant to control the robot without changing its cloud setup.", tone = BannerTone.Info)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = baseUrl,
@@ -1052,23 +1119,36 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = vacuumEntity,
-                onValueChange = { vacuumEntity = it },
-                label = { Text("Vacuum entity") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Find it in Home Assistant: Profile → Security → Long-lived access tokens.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = cameraEntity,
-                onValueChange = { cameraEntity = it },
-                label = { Text("Map camera entity") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text(if (showAdvanced) "Hide advanced entities" else "Advanced · robot and map entities")
+            }
+            if (showAdvanced) {
+                OutlinedTextField(
+                    value = vacuumEntity,
+                    onValueChange = { vacuumEntity = it },
+                    label = { Text("Vacuum entity") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = cameraEntity,
+                    onValueChange = { cameraEntity = it },
+                    label = { Text("Map camera entity") },
+                    supportingText = { Text("Supplies the floor map, not live video.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
@@ -1084,7 +1164,7 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                     },
                     enabled = baseUrl.isNotBlank() && token.isNotBlank() && connection != ConnectionState.Connecting,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
-                ) { Text(if (connection == ConnectionState.Connected) "Reconnect" else "Connect & test") }
+                ) { Text(if (connection == ConnectionState.Connected) "Reconnect" else "Connect") }
                 if (!state.demoMode) {
                     OutlinedButton(
                         onClick = viewModel::disconnectBackend,
@@ -1100,7 +1180,7 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
             )
         }
         DreamineCard {
-            SectionHeader(title = "Robot")
+            SectionHeader(title = "About this robot")
             InfoRow("Name", info.name)
             InfoRow("Model", info.model)
             InfoRow("Firmware", info.firmware)
@@ -1109,16 +1189,25 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
             InfoRow("Serial", info.serialMasked)
             InfoRow("MAC address", info.mac)
             InfoRow("IP address", info.ip)
-            InfoRow("Region", info.region)
+            InfoRow("Region", info.region.takeIf { it.isNotBlank() && it != "—" } ?: "Not reported")
         }
         DreamineCard {
-            SectionHeader(title = "MOVA Local (staging)", subtitle = "Configured in the MOVA Local add-on")
-            InfoRow("HTTPS API", "${info.localBrokerHost}:${info.localBrokerPort}")
-            InfoRow("MQTT broker", "${info.localBrokerHost}:${info.mqttPort}")
-            InfoRow("Current backend", if (state.demoMode) "Demo data (robot still on vendor cloud)" else "Home Assistant live / vendor cloud")
-            InfoRow("OTA sidecar", state.ota.sidecarStatus)
-            Spacer(Modifier.height(4.dp))
-            Text("Camera and live video are not included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SectionHeader(
+                title = "Diagnostics",
+                trailing = {
+                    TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                        Text(if (showDiagnostics) "Hide" else "Show")
+                    }
+                },
+            )
+            if (showDiagnostics) {
+                InfoRow("HTTPS API", "${info.localBrokerHost}:${info.localBrokerPort}")
+                InfoRow("MQTT broker", "${info.localBrokerHost}:${info.mqttPort}")
+                InfoRow("Current backend", if (state.demoMode) "Demo data (robot still on vendor cloud)" else "Home Assistant live / vendor cloud")
+                InfoRow("OTA sidecar", state.ota.sidecarStatus)
+                Spacer(Modifier.height(4.dp))
+                Text("Camera and live video are not included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

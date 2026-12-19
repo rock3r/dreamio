@@ -290,7 +290,7 @@ private fun DreamineShell(state: DreamineUiState, viewModel: DreamineViewModel) 
             visible = state.snackbarMessage != null,
             enter = fadeIn(motion.fade()) + slideInVertically(motion.containerSpatial()) { it / 3 },
             exit = fadeOut(motion.fade()) + slideOutVertically(motion.containerSpatial()) { it / 3 },
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (suiteType == NavigationSuiteType.NavigationBar) 96.dp else 24.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (suiteType == NavigationSuiteType.NavigationBar) 120.dp else 32.dp),
         ) {
             state.snackbarMessage?.let { message ->
                 SnackbarMessage(message = message, onDismiss = viewModel::dismissMessage)
