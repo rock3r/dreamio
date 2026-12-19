@@ -158,11 +158,7 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
         ConnectionState.Connected -> "Connected"
         ConnectionState.Demo -> "Demo"
     }
-    val subtitle = if (state.demoMode) {
-        "Demo mode · simulated robot"
-    } else {
-        state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
-    }
+    val subtitle = if (state.demoMode) null else state.backendConfig.baseUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
     val largeText = LocalDensity.current.fontScale >= 1.4f
     val titleBlock: @Composable () -> Unit = {
         Column {
@@ -172,22 +168,18 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     val actionBlock: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (state.demoMode) {
-                StatusPill(
-                    text = "Demo",
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    leadingDot = true,
-                )
                 TextButton(onClick = onOpenConnection, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
                     Text("Connect")
                 }
@@ -711,9 +703,33 @@ private fun ConsumablesCard(state: DreamineUiState, onOpenDetail: (DetailTarget)
                 TextButton(onClick = { onOpenDetail(DetailTarget.Consumables) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("View care") }
             },
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(state.consumables.sortedBy { it.remainingPercent }, key = { it.id }) { item ->
-                ConsumableMini(item, Modifier.width(124.dp))
+        val sorted = state.consumables.sortedBy { it.remainingPercent }
+        val focus = sorted.firstOrNull { it.isLow } ?: sorted.firstOrNull()
+        if (focus != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ProgressRing(
+                    progress = focus.remainingPercent / 100f,
+                    modifier = Modifier.size(48.dp),
+                    ringColor = if (focus.isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeWidth = 5.dp,
+                    contentDescription = "${focus.name} ${focus.remainingPercent}% estimated life remaining",
+                ) {
+                    Text("${focus.remainingPercent}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(focus.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (focus.isLow) "Replace soon · ${focus.remainingPercent}% estimated life left"
+                        else "${focus.remainingPercent}% estimated life left · ${focus.detail}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (focus.isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -192,6 +192,7 @@ fun MapScreen(
                 onRenameRoom = { id, name -> renameRoomId = id; roomNameDraft = name },
                 onRenameMap = { id, name -> renameMapId = id; mapNameDraft = name },
                 showCleanCta = !editMode && !showLiveMarkups,
+                editing = if (state.demoMode) editMode else showLiveMarkups,
                 modifier = m,
             )
         }
@@ -299,6 +300,7 @@ private fun MapControls(
     onRenameRoom: (Int, String) -> Unit,
     onRenameMap: (Int, String) -> Unit,
     showCleanCta: Boolean = true,
+    editing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -418,6 +420,7 @@ private fun MapControls(
             }
         }
 
+        if (!editing) {
         // Selected rooms and cleaning
         DreamineCard {
             SectionHeader(
@@ -550,6 +553,7 @@ private fun MapControls(
                 }
             }
         }
+        }
     }
 }
 
@@ -574,15 +578,15 @@ private fun MapCleanCta(state: DreamineUiState, viewModel: DreamineViewModel) {
                 val paused = state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Paused
                 val returning = state.robot.activity == dev.rock3r.dreamine.model.RobotActivity.Returning
                 Button(
-                    onClick = { if (paused) viewModel.togglePause() else viewModel.startCleaning() },
-                    enabled = (ready && !cleaning && !returning) || paused,
+                    onClick = { if (cleaning || paused) viewModel.togglePause() else viewModel.startCleaning() },
+                    enabled = (ready && !returning) || cleaning || paused,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(
                         when {
-                            cleaning -> "Cleaning"
+                            cleaning -> "Pause"
                             paused -> "Resume"
-                            returning -> "Returning"
+                            returning -> "Returning…"
                             dockCycle -> "Dock busy"
                             !ready -> state.cleanTargetActionLabel
                             else -> state.cleanActionLabel

@@ -124,10 +124,9 @@ fun DeviceScreen(
         ) {
             ScreenHeader(
                 title = "Device",
-                subtitle = if (state.demoMode) "Demo mode · simulated robot" else null,
+                subtitle = null,
                 actions = {
                     if (state.demoMode) {
-                        StatusPill("Demo", leadingDot = true, containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer)
                         TextButton(onClick = { onOpenDetail(DetailTarget.DeviceInfo) }) { Text("Connect") }
                     } else {
                         Box(

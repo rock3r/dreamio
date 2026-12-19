@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -385,12 +386,12 @@ fun ConsumablesScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBa
                                 Text("Replace soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        FilledTonalButton(
+                        TextButton(
                             onClick = { pendingResetId = item.id },
                             enabled = item.remainingPercent < 100,
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 .semantics { contentDescription = "Reset ${item.name} counter" },
-                        ) { Text("Reset") }
+                        ) { Text("Reset counter") }
                     }
                 }
             }
@@ -1062,8 +1063,14 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val connection = state.connection
-    DetailScaffold("Robot & connection", "Home Assistant setup and robot details", onBack, showBack) {
-        DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+    DetailScaffold(
+        if (state.demoMode) "Connect to Home Assistant" else "Robot & connection",
+        if (state.demoMode) "Control your robot through your Home Assistant setup" else "Home Assistant setup and robot details",
+        onBack,
+        showBack,
+    ) {
+        if (!state.demoMode) {
+            DreamineCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(info.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text(info.model, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1076,28 +1083,33 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                 }
             }
         }
+        }
         DreamineCard {
-            SectionHeader(title = "Home Assistant connection", subtitle = when (connection) {
+            SectionHeader(
+                title = if (state.demoMode) "Home Assistant" else "Home Assistant connection",
+                subtitle = when (connection) {
                 ConnectionState.Demo -> "Demo state · controls are simulated"
                 ConnectionState.Connecting -> "Connecting and testing the token…"
                 ConnectionState.Connected -> "Live · polling the real vacuum through Home Assistant"
                 ConnectionState.Reconnecting -> "Reconnecting to Home Assistant…"
                 ConnectionState.AuthFailed -> "Authentication failed · check the long-lived token"
                 is ConnectionState.Error -> connection.message
-            })
-            StatusPill(
-                when (connection) {
-                    ConnectionState.Demo -> "Demo"
-                    ConnectionState.Connecting -> "Connecting"
-                    ConnectionState.Connected -> "Live"
-                    ConnectionState.Reconnecting -> "Reconnecting"
-                    ConnectionState.AuthFailed -> "Auth failed"
-                    is ConnectionState.Error -> "Offline"
-                },
-                containerColor = if (connection == ConnectionState.Connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = if (connection == ConnectionState.Connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(10.dp))
+                })
+            if (!state.demoMode) {
+                StatusPill(
+                    when (connection) {
+                        ConnectionState.Connecting -> "Connecting"
+                        ConnectionState.Connected -> "Connected"
+                        ConnectionState.Reconnecting -> "Reconnecting"
+                        ConnectionState.AuthFailed -> "Auth failed"
+                        is ConnectionState.Error -> "Offline"
+                        ConnectionState.Demo -> "Demo"
+                    },
+                    containerColor = if (connection == ConnectionState.Connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (connection == ConnectionState.Connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             InfoBanner("Connect to Home Assistant to control the robot without changing its cloud setup.", tone = BannerTone.Info)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
@@ -1111,7 +1123,7 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it },
-                label = { Text("Long-lived access token") },
+                label = { Text("Access token") },
                 singleLine = true,
                 visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -1172,13 +1184,22 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                     ) { Text("Use demo") }
                 }
             }
+            if (connection is ConnectionState.Error || connection == ConnectionState.AuthFailed) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (connection == ConnectionState.AuthFailed) "Home Assistant rejected that token. Check the token and try again." else (connection as ConnectionState.Error).message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Token and URL are stored in this app's private preferences on this device. Nothing is sent anywhere except your Home Assistant URL.",
+                "Token and URL stay in this app's private preferences on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (!state.demoMode) {
         DreamineCard {
             SectionHeader(title = "About this robot")
             InfoRow("Name", info.name)
@@ -1209,6 +1230,7 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                 Text("Camera and live video are not included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        }
     }
 }
 
@@ -1216,24 +1238,40 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
 
 @Composable
 private fun SettingsRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    val large = LocalDensity.current.fontScale >= 1.4f
+    if (large) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+    val large = LocalDensity.current.fontScale >= 1.4f
+    if (large) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        }
     }
 }
 

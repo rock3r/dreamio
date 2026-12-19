@@ -7,6 +7,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,6 +136,9 @@ private fun DreamineShell(state: DreamineUiState, viewModel: DreamineViewModel) 
     }
 
     val context = LocalContext.current
+    val statusBarTop = with(androidx.compose.ui.platform.LocalDensity.current) {
+        WindowInsets.statusBars.getTop(this).toDp()
+    }
     val snackbarTimeout = remember(context) {
         context.getSystemService(AccessibilityManager::class.java)?.getRecommendedTimeoutMillis(
             2600,
@@ -165,7 +176,7 @@ private fun DreamineShell(state: DreamineUiState, viewModel: DreamineViewModel) 
         ) {
             NavDisplay(
                 backStack = navigator.backStack,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(if (state.demoMode) Modifier.padding(top = 28.dp) else Modifier),
                 onBack = { navigator.goBack() },
                 transitionSpec = {
                     when (navigator.lastDirection) {
@@ -285,6 +296,27 @@ private fun DreamineShell(state: DreamineUiState, viewModel: DreamineViewModel) 
                     }
                 },
             )
+        }
+        if (state.demoMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 0.dp, y = statusBarTop + 30.dp)
+                    .graphicsLayer {
+                        rotationZ = -28f
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    }
+                    .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    "demo mode",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, letterSpacing = 0.5.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 1,
+                )
+            }
         }
         AnimatedVisibility(
             visible = state.snackbarMessage != null,
