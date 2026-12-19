@@ -220,6 +220,24 @@ class HomeAssistantBackend internal constructor(
                     )
                     Result.success(null)
                 }
+                is HaPlan.Batch -> {
+                    for (call in plan.calls) {
+                        val entity = call.body.optString("entity_id")
+                        if (entity.isNotBlank() && !states.isAvailable(entity)) {
+                            val label = states.friendlyName(entity)
+                                ?: entity.substringAfter('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
+                            return@withContext Result.failure(
+                                BackendUnavailableException("$label is unavailable in Home Assistant"),
+                            )
+                        }
+                        transport.request(
+                            "POST",
+                            "/api/services/${call.domain}/${call.service}",
+                            call.body.toString().toByteArray(),
+                        )
+                    }
+                    Result.success(null)
+                }
                 is HaPlan.Unsupported -> Result.failure(BackendUnavailableException(plan.reason))
                 HaPlan.LocalOnly -> Result.success(null)
             }

@@ -264,17 +264,13 @@ private fun ScopeCard(
 ) {
     DreamineCard {
         SectionHeader(title = "Where to clean", subtitle = "${state.currentMap.name} · ${state.currentMap.floorName}")
-        val scopes = if (state.demoMode) CleanScope.entries else listOf(CleanScope.WholeHome, CleanScope.Rooms)
+        val scopes = CleanScope.entries
         OptionChips(
             options = scopes,
             selected = state.cleanScope.takeIf { it in scopes } ?: CleanScope.WholeHome,
             onSelect = onSetScope,
             label = { it.label },
         )
-        if (!state.demoMode) {
-            Spacer(Modifier.height(6.dp))
-            Text("Zone and Spot clean become available with the local broker.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         Spacer(Modifier.height(10.dp))
         when (state.cleanScope) {
             CleanScope.WholeHome -> {
@@ -566,6 +562,7 @@ private fun SchedulesCard(
     ).let { base -> if (summaryDraft.isNotBlank() && summaryDraft !in base) base + summaryDraft else base }
 
     fun openEditor(item: dev.rock3r.dreamine.model.ScheduleItem?) {
+        if (live) return
         editingId = item?.id
         timeDraft = item?.time ?: "08:30"
         daysMask = parseDaysMask(item?.days ?: "Daily")
@@ -662,19 +659,21 @@ private fun SchedulesCard(
 
     DreamineCard {
         if (live) {
-            InfoBanner("Live mode: schedules reported by Home Assistant are shown here. Add/edit/toggle changes are stored in the app for now.", tone = BannerTone.Info)
+            InfoBanner("Schedules reported by Home Assistant are read-only here.", tone = BannerTone.Info)
             Spacer(Modifier.height(10.dp))
         }
         SectionHeader(
             title = "Schedules",
             subtitle = if (schedules.isEmpty()) "No schedules yet" else "${quantityText(dev.rock3r.dreamine.R.plurals.active_schedules, schedules.count { it.enabled })} · ${schedules.size} total",
-            trailing = {
-                FilledTonalButton(onClick = { openEditor(null) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
+            trailing = if (!live) {
+                {
+                    FilledTonalButton(onClick = { openEditor(null) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
                 }
-            },
+            } else null,
         )
         schedules.forEach { item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -688,11 +687,12 @@ private fun SchedulesCard(
                     Text(item.days, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                     Text(item.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { openEditor(item) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule ${item.time}") }
+                IconButton(onClick = { openEditor(item) }, enabled = !live) { Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule ${item.time}") }
                 Spacer(Modifier.width(4.dp))
                 Switch(
                     checked = item.enabled,
                     onCheckedChange = { onToggle(item.id) },
+                    enabled = !live,
                     modifier = Modifier.semantics { contentDescription = "Toggle schedule ${item.time}" },
                 )
             }

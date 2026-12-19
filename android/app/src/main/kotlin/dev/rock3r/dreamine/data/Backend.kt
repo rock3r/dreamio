@@ -88,6 +88,7 @@ sealed interface BackendCommand {
     data class SetCarpetBoost(val enabled: Boolean) : BackendCommand
     data class SetObstacleAvoidance(val enabled: Boolean) : BackendCommand
     data class SetCleanOrder(val order: CleanOrder) : BackendCommand
+    data class SetDndTimes(val start: String, val end: String) : BackendCommand
     data class SetSwitch(val key: String, val enabled: Boolean) : BackendCommand
     data class SetOption(val key: String, val value: String) : BackendCommand
     data class SetNumber(val key: String, val value: Float) : BackendCommand

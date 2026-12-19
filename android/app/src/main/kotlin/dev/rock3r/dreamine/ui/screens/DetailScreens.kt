@@ -175,7 +175,7 @@ fun DockScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () 
             }
             Spacer(Modifier.height(14.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (state.robot.stationBusyLabel != null) {
+                if (state.robot.stationBusyLabel != null && state.demoMode) {
                     FilledTonalButton(
                         onClick = viewModel::stopStationCycle,
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -438,7 +438,7 @@ fun OtaScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBack: () -
                     Text(state.ota.currentVersion, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
                         when {
-                            !state.ota.hasChecked -> "Not checked yet · last check ${state.ota.lastCheckedLabel}"
+                            !state.ota.hasChecked -> "Not checked yet"
                             state.ota.hasUpdate -> "Update ${state.ota.latestVersion} is available"
                             else -> "Up to date · checked ${state.ota.lastCheckedLabel}"
                         },
@@ -869,14 +869,14 @@ fun RobotPreferencesScreen(state: DreamineUiState, viewModel: DreamineViewModel,
         DreamineCard {
             SectionHeader(title = "Do Not Disturb", subtitle = "Quiet hours · ${state.dndStart}–${state.dndEnd}")
             ToggleRow("Quiet hours", "Mute prompts and reduce dock noise", state.dndEnabled, viewModel::setDnd)
-            if (state.demoMode) {
+            if (state.demoMode || state.capabilities.supportsDndTimes) {
                 OutlinedButton(
                     onClick = { startDraft = state.dndStart; endDraft = state.dndEnd; showDndDialog = true },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) { Text("Edit hours") }
             } else {
                 Text(
-                    "DND hours are read-only in Home Assistant mode.",
+                    "DND hours aren't writable through Home Assistant for this robot.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

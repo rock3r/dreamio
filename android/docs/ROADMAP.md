@@ -12,10 +12,12 @@
 
 ## Next: Home Assistant live enhancements
 
-- Live Zone and Spot cleaning via `dreame_vacuum.vacuum_clean_zone` and `dreame_vacuum.vacuum_clean_spot` with inverse map-coordinate conversion.
-- Additional model-specific controls exposed by `dreame_vacuum`: `select.*_mop_pad_swing`, `select.*_auto_recleaning` / `auto_rewashing`, `select.*_map_rotation`, `select.*_voice_assistant_language`, and DND `time.set_value` write-back.
-- Map-edit write-back over Home Assistant (`dreame_vacuum.vacuum_set_*` services).
+- Additional model-specific controls exposed by `dreame_vacuum`: `select.*_mop_pad_swing`, `select.*_auto_recleaning` / `auto_rewashing`, `select.*_map_rotation`, `select.*_voice_assistant_language`.
 - Home Assistant WebSocket push subscriptions and device-registry lookup (`model_id`, `sw_version`) to replace full `/api/states` polling.
+- Multi-map selection and Home Assistant recovery-map restore.
+- Capability-gated schedule write-back if the integration exposes a schedule service.
+
+Completed live enhancements: Zone/Spot cleaning (`vacuum_clean_zone` / `vacuum_clean_spot`), full map-edit write-back (`vacuum_set_restricted_zone`, `vacuum_set_carpet_area`, `vacuum_set_furniture`, rename/reorder/delete/backup) with raw carpet/furniture metadata, DND `time.set_value` write-back when available, local vector map rendering, and honest read-only/disabled handling for unsupported controls.
 
 ## Next: local broker
 

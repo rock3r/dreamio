@@ -24,6 +24,7 @@ internal data class HaServiceCall(
 
 internal sealed interface HaPlan {
     data class Call(val call: HaServiceCall) : HaPlan
+    data class Batch(val calls: List<HaServiceCall>) : HaPlan
     data class Unsupported(val reason: String) : HaPlan
     data object LocalOnly : HaPlan
 }
@@ -39,7 +40,7 @@ internal object HaCommandPlanner {
     ): HaPlan {
         val s = haEntitySuffix(vacuum)
         return when (command) {
-            is BackendCommand.StartCleaning -> planStartCleaning(states, vacuum, command)
+            is BackendCommand.StartCleaning -> planStartCleaning(states, vacuum, command, geometry)
             BackendCommand.Pause -> vacuumCall(states, vacuum, "pause")
             BackendCommand.Resume -> vacuumCall(states, vacuum, "start")
             BackendCommand.Dock -> vacuumCall(states, vacuum, "return_to_base")
@@ -96,6 +97,7 @@ internal object HaCommandPlanner {
                     )
                 }
             }
+            is BackendCommand.SetDndTimes -> planDndTimes(states, s, caps, command)
             is BackendCommand.SetSwitch -> planSetSwitch(states, s, caps, command)
             is BackendCommand.SetOption -> planSetOption(states, s, caps, command)
             is BackendCommand.SetNumber -> planSetNumber(states, s, caps, command)
@@ -279,6 +281,7 @@ internal object HaCommandPlanner {
         states: HaStates,
         vacuum: String,
         command: BackendCommand.StartCleaning,
+        geometry: MapGeometry?,
     ): HaPlan {
         if (!states.exists(vacuum)) {
             return HaPlan.Unsupported("Vacuum entity $vacuum not found in Home Assistant")
@@ -303,10 +306,79 @@ internal object HaCommandPlanner {
                     )
                 }
             }
-            CleanScope.Zone, CleanScope.Spot -> HaPlan.Unsupported(
-                "Zone and spot clean need local map coordinates; use Whole home or Rooms in Home Assistant mode",
-            )
+            CleanScope.Zone -> {
+                val zone = command.zone ?: return HaPlan.Unsupported("Draw a zone on the map first")
+                if (geometry == null) {
+                    return HaPlan.Unsupported("Map geometry is not ready yet · wait for the live map to load")
+                }
+                HaPlan.Call(
+                    HaServiceCall(
+                        "dreame_vacuum",
+                        "vacuum_clean_zone",
+                        JSONObject()
+                            .put("entity_id", vacuum)
+                            .put("zone", geometry.rectArray(zone))
+                            .put("repeats", command.passes.coerceIn(1, 3)),
+                    ),
+                )
+            }
+            CleanScope.Spot -> {
+                val spot = command.spot ?: return HaPlan.Unsupported("Place a spot on the map first")
+                if (geometry == null) {
+                    return HaPlan.Unsupported("Map geometry is not ready yet · wait for the live map to load")
+                }
+                val point = JSONArray()
+                    .put(geometry.worldX(spot.x).roundToInt())
+                    .put(geometry.worldY(spot.y).roundToInt())
+                HaPlan.Call(
+                    HaServiceCall(
+                        "dreame_vacuum",
+                        "vacuum_clean_spot",
+                        JSONObject()
+                            .put("entity_id", vacuum)
+                            .put("points", point)
+                            .put("repeats", command.passes.coerceIn(1, 3)),
+                    ),
+                )
+            }
         }
+    }
+
+    private fun planDndTimes(
+        states: HaStates,
+        s: String,
+        caps: RobotCapabilities,
+        command: BackendCommand.SetDndTimes,
+    ): HaPlan {
+        if (!caps.supportsDndTimes) {
+            return HaPlan.Unsupported("DND hours are not writable on this robot through Home Assistant")
+        }
+        val startEntity = "time.${s}_dnd_start"
+        val endEntity = "time.${s}_dnd_end"
+        if (!states.isAvailable(startEntity) || !states.isAvailable(endEntity)) {
+            return HaPlan.Unsupported("DND hours are unavailable in Home Assistant")
+        }
+        val start = normalizeHaTime(command.start)
+            ?: return HaPlan.Unsupported("Use HH:MM for the DND start time")
+        val end = normalizeHaTime(command.end)
+            ?: return HaPlan.Unsupported("Use HH:MM for the DND end time")
+        return HaPlan.Batch(
+            listOf(
+                HaServiceCall("time", "set_value", JSONObject().put("entity_id", startEntity).put("time", start)),
+                HaServiceCall("time", "set_value", JSONObject().put("entity_id", endEntity).put("time", end)),
+            ),
+        )
+    }
+
+    private fun normalizeHaTime(raw: String): String? {
+        val parts = raw.trim().split(":")
+        if (parts.size !in 2..3) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        val second = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        if (parts.size == 3 && parts[2].toIntOrNull() == null) return null
+        if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return null
+        return "%02d:%02d:%02d".format(hour, minute, second)
     }
 
     private fun planSetSwitch(

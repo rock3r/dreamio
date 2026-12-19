@@ -62,7 +62,7 @@ The URL, token and entity IDs are stored only in the app's private SharedPrefere
 
 - `DreamineBackend` is the boundary between UI state and live APIs. The current live implementation is `HomeAssistantBackend` (backed by pure `HaStates`, `RobotProfileParser`, `HaSnapshotParser` and `HaCommandPlanner` components); the Demo state is local and deterministic.
 - `DreamineViewModel` owns the UI state machine, optimistic commands, polling/connection state (`Demo`, `Connecting`, `Connected`, `Reconnecting`, `AuthFailed`, `Error`) and local simulation for Demo mode.
-- `DreamineMapCanvas` renders either an interactive vector floorplan (Demo) or a real map image with calibrated hitboxes and a slim heading overlay (live).
+- `DreamineMapCanvas` renders the local vector floorplan (from Home Assistant raw map geometry when available, or a calibrated camera bitmap fallback) with a bespoke robot marker, room-coloured labels, faint carpet washes and exact room-cell hit testing.
 - A future MOVA Local backend can implement the same `DreamineBackend` contract for fully local operation; see [android/docs/ROADMAP.md](android/docs/ROADMAP.md).
 
 ## Documentation
@@ -78,7 +78,7 @@ The URL, token and entity IDs are stored only in the app's private SharedPrefere
 
 - The current live backend is the Home Assistant REST bridge. A dedicated MOVA Local HTTPS/MQTT client, map upload/download codec and local OTA install trigger are future milestones.
 - Home Assistant's `/api/states` REST API does not expose device-registry `model_id` or serial numbers; live mode derives supported controls, dock options, routes, carpet policies and consumables dynamically from the entities and `select` options exposed by the `dreame_vacuum` integration.
-- Live-mode Zone/Spot cleaning, Wi-Fi scanning/provisioning, Matter pairing, schedule/DND-hour write-back and map-edit write-back are not wired over Home Assistant REST yet.
+- Live map edits (zones, walls, carpets, furniture, room/map names, room order, backups, deletion), Zone/Spot cleaning, and DND-hour write-back (when `time.*_dnd_*` entities exist) are wired through `dreame_vacuum` services. Schedule editing, Wi-Fi scanning/provisioning, Matter pairing and OTA checking need a local broker/sidecar; live mode keeps them read-only or disabled with explicit notes.
 - Room and furniture kind inference uses MDI room icons plus English and Italian keywords; Home Assistant instances localized to other languages fall back to generic room/furniture kinds.
 - Live mode polls `/api/states` every 2 seconds (~1 MB on a ~2,100-entity Home Assistant instance) while caching the map camera PNG by `updated_at`; WebSocket push is planned.
 - Real-device runtime states (mid-clean, pause/cancel, faults, offline recovery, low supplies), full TalkBack traversal and 2.0× font-scale verification need further device testing.

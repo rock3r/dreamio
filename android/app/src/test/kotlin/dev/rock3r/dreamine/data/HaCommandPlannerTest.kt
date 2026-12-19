@@ -8,6 +8,7 @@ import dev.rock3r.dreamine.model.ConsumableKind
 import dev.rock3r.dreamine.model.MapGeometry
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.WallSegment
 import org.junit.Assert.assertEquals
@@ -186,14 +187,77 @@ class HaCommandPlannerTest {
                 BackendCommand.StartCleaning(CleanScope.Rooms, emptyList(), null, null, CleanType.Vacuum, passes = 1),
             ) is HaPlan.Unsupported,
         )
-        assertTrue(
-            HaCommandPlanner.plan(
-                l20States,
-                "vacuum.test_robot",
-                l20Caps,
-                BackendCommand.StartCleaning(CleanScope.Zone, emptyList(), MapRect(0.1f, 0.1f, 0.3f, 0.3f), null, CleanType.Vacuum, passes = 1),
-            ) is HaPlan.Unsupported,
+        val geometry = MapGeometry(
+            gridWidth = 10,
+            gridHeight = 10,
+            gridOriginX = -500f,
+            gridOriginY = -500f,
+            gridSizeMm = 100f,
+            floorRuns = emptyMap(),
         )
+        val noGeometry = HaCommandPlanner.plan(
+            l20States, "vacuum.test_robot", l20Caps,
+            BackendCommand.StartCleaning(CleanScope.Zone, emptyList(), MapRect(0.1f, 0.1f, 0.3f, 0.3f), null, CleanType.Vacuum, passes = 1),
+        )
+        assertTrue(noGeometry is HaPlan.Unsupported)
+
+        val zone = assertCall(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.StartCleaning(CleanScope.Zone, emptyList(), MapRect(0.1f, 0.1f, 0.3f, 0.3f), null, CleanType.Vacuum, passes = 2),
+                geometry,
+            ),
+            "dreame_vacuum",
+            "vacuum_clean_zone",
+        )
+        assertEquals(2, zone.body.getInt("repeats"))
+        assertEquals(-400, zone.body.getJSONArray("zone").getInt(0))
+
+        val spot = assertCall(
+            HaCommandPlanner.plan(
+                l20States, "vacuum.test_robot", l20Caps,
+                BackendCommand.StartCleaning(CleanScope.Spot, emptyList(), null, MapPoint(0.25f, 0.75f), CleanType.Vacuum, passes = 1),
+                geometry,
+            ),
+            "dreame_vacuum",
+            "vacuum_clean_spot",
+        )
+        assertEquals(-250, spot.body.getJSONArray("points").getInt(0))
+        assertEquals(-250, spot.body.getJSONArray("points").getInt(1))
+    }
+
+    @Test
+    fun dndTimesAreWrittenOnlyWhenTimeEntitiesAreAvailable() {
+        val states = HaStates.parse(
+            """[
+              {"entity_id":"time.test_robot_dnd_start","state":"22:00:00","attributes":{}},
+              {"entity_id":"time.test_robot_dnd_end","state":"07:00:00","attributes":{}}
+            ]""",
+        )
+        val caps = RobotCapabilities.Demo.copy(demo = false, supportsDndTimes = true)
+        val plan = HaCommandPlanner.plan(
+            states, "vacuum.test_robot", caps,
+            BackendCommand.SetDndTimes("22:30", "06:45"),
+        )
+        assertTrue(plan is HaPlan.Batch)
+        val calls = (plan as HaPlan.Batch).calls
+        assertEquals(2, calls.size)
+        assertEquals("time", calls[0].domain)
+        assertEquals("set_value", calls[0].service)
+        assertEquals("time.test_robot_dnd_start", calls[0].body.getString("entity_id"))
+        assertEquals("22:30:00", calls[0].body.getString("time"))
+        assertEquals("06:45:00", calls[1].body.getString("time"))
+
+        val unsupported = HaCommandPlanner.plan(
+            states, "vacuum.test_robot", caps.copy(supportsDndTimes = false),
+            BackendCommand.SetDndTimes("22:30", "06:45"),
+        )
+        assertTrue(unsupported is HaPlan.Unsupported)
+        val badTime = HaCommandPlanner.plan(
+            states, "vacuum.test_robot", caps,
+            BackendCommand.SetDndTimes("25:00", "06:45"),
+        )
+        assertTrue(badTime is HaPlan.Unsupported)
     }
 
     @Test

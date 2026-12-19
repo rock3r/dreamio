@@ -67,6 +67,8 @@ internal object RobotProfileParser {
             supportsDetergentStatus = states.exists("sensor.${s}_detergent_status"),
             supportsWaterTankDrain = states.exists("button.${s}_empty_water_tank") ||
                 states.exists("button.${s}_water_tank_draining"),
+            supportsDndTimes = states.isAvailable("time.${s}_dnd_start") &&
+                states.isAvailable("time.${s}_dnd_end"),
             consumableKeys = consumableKeys,
             hasCleaningHistory = states.exists("sensor.${s}_cleaning_history"),
             demo = false,

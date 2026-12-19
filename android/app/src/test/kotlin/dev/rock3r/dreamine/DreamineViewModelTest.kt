@@ -17,6 +17,7 @@ import dev.rock3r.dreamine.model.RobotStatus
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.MapEditTool
+import dev.rock3r.dreamine.model.MapGeometry
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.OtaState
@@ -322,12 +323,12 @@ class DreamineViewModelTest {
 
             liveVm.setSuction(dev.rock3r.dreamine.model.SuctionLevel.Max)
             liveVm.stationAction("Wash mops", StationCommand.WashMops)
-            liveVm.stopStationCycle()
             liveVm.resetConsumable(1)
             liveVm.setDnd(true)
-            liveVm.startCleaning()
             runCurrent()
             advanceTimeBy(500)
+            runCurrent()
+            liveVm.startCleaning()
             runCurrent()
             assertTrue(fake.commands.any { it is BackendCommand.SetSuction })
             assertTrue(fake.commands.any { it is BackendCommand.StationAction && it.command == StationCommand.WashMops })
@@ -409,6 +410,14 @@ class DreamineViewModelTest {
                 ),
                 robotPosition = MapPoint(0.3f, 0.3f),
                 dockPosition = MapPoint(0.2f, 0.8f),
+                geometry = MapGeometry(
+                    gridWidth = 10,
+                    gridHeight = 10,
+                    gridOriginX = -500f,
+                    gridOriginY = -500f,
+                    gridSizeMm = 100f,
+                    floorRuns = emptyMap(),
+                ),
             )
             return BackendSnapshot(
                 robot = RobotStatus(name = "Test Robot", activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true, stationBusyLabel = null),
@@ -426,6 +435,7 @@ class DreamineViewModelTest {
                     mopWashLevelOptions = listOf("deep", "daily", "water_saving"),
                     selfCleanAreaRange = 10..35,
                     supportsWaterTankDrain = true,
+                    supportsDndTimes = true,
                     hasCleaningHistory = true,
                 ),
             )
@@ -604,7 +614,7 @@ class DreamineViewModelTest {
     }
 
     @Test
-    fun liveDndTimesReportsHonestReadOnlyMessageWithoutFakeSave() = runTest(dispatcher) {
+    fun liveDndTimesWritesBackWhenSupported() = runTest(dispatcher) {
         val fake = FakeBackend()
         val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
         try {
@@ -616,9 +626,44 @@ class DreamineViewModelTest {
             liveVm.setDndTimes("01:00", "05:00")
             runCurrent()
 
-            assertEquals("23:00", liveVm.uiState.value.dndStart)
-            assertEquals("07:00", liveVm.uiState.value.dndEnd)
-            assertEquals("DND hours are read-only in Home Assistant mode", liveVm.uiState.value.snackbarMessage)
+            assertEquals("01:00", liveVm.uiState.value.dndStart)
+            assertEquals("05:00", liveVm.uiState.value.dndEnd)
+            assertTrue(fake.commands.contains(BackendCommand.SetDndTimes("01:00", "05:00")))
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun liveSchedulesAreReadOnlyAndDoNotMutate() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            liveVm.upsertSchedule(null, "06:00", "Daily", "Whole home · Vacuum")
+            runCurrent()
+            assertTrue(liveVm.uiState.value.schedules.isEmpty())
+            assertEquals("Schedules are read-only in Home Assistant mode", liveVm.uiState.value.snackbarMessage)
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun liveZoneCleanSendsZoneCommand() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            liveVm.setCleanScope(CleanScope.Zone)
+            liveVm.setCleanZone(MapRect(0.1f, 0.1f, 0.3f, 0.3f))
+            liveVm.startCleaning()
+            runCurrent()
+            assertTrue(fake.commands.any { it is BackendCommand.StartCleaning && it.scope == CleanScope.Zone })
         } finally {
             liveVm.disconnectBackend()
             runCurrent()

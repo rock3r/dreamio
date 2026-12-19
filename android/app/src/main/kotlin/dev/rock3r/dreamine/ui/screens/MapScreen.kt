@@ -147,7 +147,7 @@ fun MapScreen(
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) { Text("Done") }
-                } else if (state.demoMode) {
+                } else {
                     OptionChips(
                         options = selectionTools,
                         selected = state.mapEditTool.takeIf { it in selectionTools } ?: MapEditTool.None,
@@ -155,12 +155,10 @@ fun MapScreen(
                         label = { when (it) { MapEditTool.Zone -> "Zone"; MapEditTool.Spot -> "Spot"; else -> "View" } },
                     )
                     FilledTonalButton(
-                        onClick = { editMode = true; viewModel.setMapEditTool(MapEditTool.NoGoZone) },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Edit map") }
-                } else {
-                    FilledTonalButton(
-                        onClick = { showLiveMarkups = true; viewModel.setMapEditTool(MapEditTool.NoGoZone) },
+                        onClick = {
+                            if (state.demoMode) editMode = true else showLiveMarkups = true
+                            viewModel.setMapEditTool(MapEditTool.NoGoZone)
+                        },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) { Text("Edit map") }
                 }

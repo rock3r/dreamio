@@ -25,6 +25,7 @@ data class RobotCapabilities(
     val supportsDustBagStatus: Boolean = false,
     val supportsDetergentStatus: Boolean = false,
     val supportsWaterTankDrain: Boolean = false,
+    val supportsDndTimes: Boolean = false,
     val consumableKeys: Set<String> = emptySet(),
     val hasCleaningHistory: Boolean = false,
     val demo: Boolean = false,
@@ -65,6 +66,7 @@ data class RobotCapabilities(
             supportsDustBagStatus = true,
             supportsDetergentStatus = true,
             supportsWaterTankDrain = true,
+            supportsDndTimes = true,
             consumableKeys = setOf(
                 "main_brush",
                 "side_brush",

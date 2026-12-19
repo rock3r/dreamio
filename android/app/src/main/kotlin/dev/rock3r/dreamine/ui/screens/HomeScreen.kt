@@ -385,14 +385,22 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
                         Text("Dock")
                     }
                 } else if (dockCycle) {
-                    Button(
-                        onClick = onStopStation,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = HeroCoral, contentColor = Color(0xFF55120C)),
-                    ) {
-                        Icon(Icons.Rounded.StopCircle, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Stop dock cycle")
+                    if (state.demoMode) {
+                        Button(
+                            onClick = onStopStation,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = HeroCoral, contentColor = Color(0xFF55120C)),
+                        ) {
+                            Icon(Icons.Rounded.StopCircle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Stop dock cycle")
+                        }
+                    } else {
+                        Text(
+                            "Station cycle runs on the dock · wait for it to finish",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = HeroMuted,
+                        )
                     }
                 } else {
                     Button(
@@ -616,17 +624,13 @@ private fun QuickScopeCard(state: DreamineUiState, onSelectScope: (CleanScope) -
                 TextButton(onClick = onOpenClean) { Text("All settings") }
             },
         )
-        val scopes = if (state.demoMode) CleanScope.entries else listOf(CleanScope.WholeHome, CleanScope.Rooms)
+        val scopes = CleanScope.entries
         OptionChips(
             options = scopes,
             selected = state.cleanScope.takeIf { it in scopes } ?: CleanScope.WholeHome,
             onSelect = onSelectScope,
             label = { it.label },
         )
-        if (!state.demoMode) {
-            Spacer(Modifier.height(6.dp))
-            Text("Zone and Spot clean become available with MOVA Local", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         Spacer(Modifier.height(10.dp))
         Text(
             when (state.cleanScope) {

@@ -328,8 +328,10 @@ class DreamineViewModel(
             message("Stop the dock cycle before starting a clean")
             return
         }
-        if (!current.demoMode && (current.cleanScope == CleanScope.Zone || current.cleanScope == CleanScope.Spot)) {
-            message("Zone and Spot clean need local broker coordinates; choose Whole home or Rooms in Home Assistant mode")
+        if (!current.demoMode && (current.cleanScope == CleanScope.Zone || current.cleanScope == CleanScope.Spot) &&
+            current.currentMap.geometry == null
+        ) {
+            message("Wait for the live map geometry to load before starting a zone or spot clean")
             return
         }
         cleanJob?.cancel()
@@ -534,12 +536,23 @@ class DreamineViewModel(
     }
 
     fun setDndTimes(start: String, end: String) {
-        if (!_uiState.value.demoMode) {
-            message("DND hours are read-only in Home Assistant mode")
+        val current = _uiState.value
+        val cleanStart = start.trim()
+        val cleanEnd = end.trim()
+        if (cleanStart.isBlank() || cleanEnd.isBlank()) {
+            message("Enter DND start and end times")
             return
         }
-        update { it.copy(dndStart = start.trim(), dndEnd = end.trim()) }
-        message("Do Not Disturb window saved")
+        if (!current.demoMode && !current.capabilities.supportsDndTimes) {
+            message("DND hours are not writable through Home Assistant for this robot")
+            return
+        }
+        update { it.copy(dndStart = cleanStart, dndEnd = cleanEnd) }
+        if (!current.demoMode) {
+            sendCommand(BackendCommand.SetDndTimes(cleanStart, cleanEnd), "DND hours updated")
+        } else {
+            message("Do Not Disturb window saved")
+        }
     }
 
     fun setChildLock(enabled: Boolean) {
@@ -1003,6 +1016,10 @@ class DreamineViewModel(
     }
 
     fun stopStationCycle() {
+        if (!_uiState.value.demoMode) {
+            message("Stop cycle is not available through Home Assistant REST")
+            return
+        }
         update { state ->
             state.copy(robot = state.robot.copy(stationBusyLabel = null, stationProgress = 0f))
         }
@@ -1044,12 +1061,20 @@ class DreamineViewModel(
     // ---- schedules (local CRUD in demo; read live when HA reports them) ----
 
     fun toggleSchedule(id: Int) {
+        if (!_uiState.value.demoMode) {
+            message("Schedules are read-only in Home Assistant mode")
+            return
+        }
         update { state ->
             state.copy(schedules = state.schedules.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
         }
     }
 
     fun upsertSchedule(id: Int?, time: String, days: String, summary: String) {
+        if (!_uiState.value.demoMode) {
+            message("Schedules are read-only in Home Assistant mode")
+            return
+        }
         val cleanTime = time.trim()
         if (cleanTime.isBlank() || days.isBlank() || summary.isBlank()) {
             message("Fill in time, days and what to clean")
@@ -1069,6 +1094,10 @@ class DreamineViewModel(
     }
 
     fun deleteSchedule(id: Int) {
+        if (!_uiState.value.demoMode) {
+            message("Schedules are read-only in Home Assistant mode")
+            return
+        }
         update { state -> state.copy(schedules = state.schedules.filterNot { it.id == id }) }
         message("Schedule deleted")
     }
@@ -1112,6 +1141,10 @@ class DreamineViewModel(
     }
 
     fun refreshWifi() {
+        if (!_uiState.value.demoMode) {
+            message("Wi-Fi is not exposed by Home Assistant REST")
+            return
+        }
         update { state ->
             val newRssi = (-54..-44).random()
             state.copy(
@@ -1128,6 +1161,10 @@ class DreamineViewModel(
     }
 
     fun connectWifi(ssid: String) {
+        if (!_uiState.value.demoMode) {
+            message("Wi-Fi is not exposed by Home Assistant REST")
+            return
+        }
         update { state ->
             val network = state.wifi.savedNetworks.firstOrNull { it.ssid == ssid } ?: return@update state
             state.copy(
@@ -1145,12 +1182,20 @@ class DreamineViewModel(
     }
 
     fun regenerateMatterCode() {
+        if (!_uiState.value.demoMode) {
+            message("Matter is not exposed by Home Assistant REST")
+            return
+        }
         val code = "%04d-%03d-%04d".format((1000..9999).random(), (100..999).random(), (1000..9999).random())
         update { it.copy(matter = it.matter.copy(pairingCode = code)) }
         message("New Matter pairing code generated")
     }
 
     fun toggleMatterPaired() {
+        if (!_uiState.value.demoMode) {
+            message("Matter is not exposed by Home Assistant REST")
+            return
+        }
         update { state ->
             val paired = !state.matter.paired
             state.copy(matter = state.matter.copy(paired = paired))
