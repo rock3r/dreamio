@@ -1,6 +1,6 @@
 # Dreamine
 
-Dreamine is a local-first native Android control app for the **Dreame X50 Ultra Complete** robot vacuum and dock (`dreame.vacuum.r2538z`), built with Jetpack Compose and Material 3 Expressive.
+Dreamine is a local-first native Android control app for supported **Dreame robot vacuums and docks** — **L20 Ultra** (`dreame.vacuum.r2394a`, measured HA entity profile on `dreame_vacuum` v2.0.3) and **X50 Ultra Complete** (`dreame.vacuum.r2538z`, original target; live profile covered by a synthetic fixture) — built with Jetpack Compose and Material 3 Expressive.
 
 It is designed to run without the vendor app in day-to-day use: interactive maps, cleaning setup, schedules, dock controls, consumables, cleaning history, firmware metadata, Wi-Fi/signal views, Matter status, find-robot and device information. Camera, live video, microphone and remote-photo features are intentionally excluded.
 
@@ -60,7 +60,7 @@ The URL, token and entity IDs are stored only in the app's private SharedPrefere
 
 ## Architecture notes
 
-- `DreamineBackend` is the boundary between UI state and live APIs. The current live implementation is `HomeAssistantBackend`; the Demo state is local and deterministic.
+- `DreamineBackend` is the boundary between UI state and live APIs. The current live implementation is `HomeAssistantBackend` (backed by pure `HaStates`, `RobotProfileParser`, `HaSnapshotParser` and `HaCommandPlanner` components); the Demo state is local and deterministic.
 - `DreamineViewModel` owns the UI state machine, optimistic commands, polling/connection state (`Demo`, `Connecting`, `Connected`, `Reconnecting`, `AuthFailed`, `Error`) and local simulation for Demo mode.
 - `DreamineMapCanvas` renders either an interactive vector floorplan (Demo) or a real map image with calibrated hitboxes and a slim heading overlay (live).
 - A future MOVA Local backend can implement the same `DreamineBackend` contract for fully local operation; see [android/docs/ROADMAP.md](android/docs/ROADMAP.md).
@@ -77,7 +77,10 @@ The URL, token and entity IDs are stored only in the app's private SharedPrefere
 ## Known limitations
 
 - The current live backend is the Home Assistant REST bridge. A dedicated MOVA Local HTTPS/MQTT client, map upload/download codec and local OTA install trigger are future milestones.
-- Live-mode Zone/Spot cleaning, Wi-Fi scanning/provisioning, Matter pairing, schedule write-back and map-edit write-back require the future local broker.
+- Home Assistant's `/api/states` REST API does not expose device-registry `model_id` or serial numbers; live mode derives supported controls, dock options, routes, carpet policies and consumables dynamically from the entities and `select` options exposed by the `dreame_vacuum` integration.
+- Live-mode Zone/Spot cleaning, Wi-Fi scanning/provisioning, Matter pairing, schedule/DND-hour write-back and map-edit write-back are not wired over Home Assistant REST yet.
+- Room and furniture kind inference uses MDI room icons plus English and Italian keywords; Home Assistant instances localized to other languages fall back to generic room/furniture kinds.
+- Live mode polls `/api/states` every 2 seconds (~1 MB on a ~2,100-entity Home Assistant instance) while caching the map camera PNG by `updated_at`; WebSocket push is planned.
 - Real-device runtime states (mid-clean, pause/cancel, faults, offline recovery, low supplies), full TalkBack traversal and 2.0× font-scale verification need further device testing.
 - Older UI copy is not yet fully extracted into `strings.xml`; key plurals are localized.
 

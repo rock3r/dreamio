@@ -1,0 +1,119 @@
+[
+  {
+    "entity_id": "vacuum.x50",
+    "state": "docked",
+    "last_updated": "2026-12-19T06:00:00.000000+00:00",
+    "attributes": {
+      "friendly_name": "X50 Ultra Complete",
+      "battery": 95,
+      "charging": true,
+      "cleaning_paused": false,
+      "error": "No error",
+      "maps": [
+        {"id": 1, "name": "Ground Floor", "index": 1}
+      ]
+    }
+  },
+  {
+    "entity_id": "camera.x50_map",
+    "state": "idle",
+    "last_updated": "2026-12-19T06:00:00.000000+00:00",
+    "attributes": {
+      "friendly_name": "X50 Map",
+      "entity_picture": "/api/camera_proxy/camera.x50_map",
+      "updated_at": "2026-12-18T10:00:00.000000",
+      "map_id": 1,
+      "saved_map_id": 1,
+      "frame_id": 1,
+      "vacuum_position": {"x": 500, "y": 500, "a": 0},
+      "charger_position": {"x": 500, "y": 520},
+      "rooms": {
+        "1": {"room_id": 1, "name": "Living Room", "type": 1, "icon": "mdi:sofa", "floor_material": "Wood", "order": 1, "x0": 0, "y0": 0, "x1": 4000, "y1": 4000},
+        "2": {"room_id": 2, "name": "Kitchen", "type": 4, "icon": "mdi:chef-hat", "floor_material": "Tile", "order": 2, "x0": 4000, "y0": 0, "x1": 7000, "y1": 4000}
+      },
+      "furnitures": [
+        {"x": 1000, "y": 1000, "type": "Armchair"},
+        {"x": 5000, "y": 1500, "type": "Dining table"}
+      ]
+    }
+  },
+  {
+    "entity_id": "sensor.x50_cleaning_history",
+    "state": "2026-12-18T09:00:00+01:00",
+    "attributes": {
+      "12-18 09:00": {
+        "timestamp": 1766044800,
+        "cleaning_time": "38 min",
+        "cleaned_area": "54 m²",
+        "status": "All cleaning",
+        "completed": true
+      }
+    }
+  },
+  {"entity_id": "sensor.x50_battery_level", "state": "95", "attributes": {}},
+  {"entity_id": "sensor.x50_charging_status", "state": "charging", "attributes": {}},
+  {"entity_id": "binary_sensor.x50_charging_state", "state": "on", "attributes": {}},
+  {"entity_id": "binary_sensor.x50_problem", "state": "off", "attributes": {}},
+  {"entity_id": "sensor.x50_error", "state": "no_error", "attributes": {"description": "No error"}},
+  {"entity_id": "sensor.x50_firmware_version", "state": "4.3.9_2100", "attributes": {}},
+  {"entity_id": "sensor.x50_clean_water_tank_status", "state": "installed", "attributes": {}},
+  {"entity_id": "sensor.x50_dirty_water_tank_status", "state": "installed", "attributes": {}},
+  {"entity_id": "sensor.x50_dust_bag_status", "state": "installed", "attributes": {}},
+  {"entity_id": "sensor.x50_detergent_status", "state": "installed", "attributes": {}},
+  {"entity_id": "sensor.x50_main_brush_left", "state": "88", "attributes": {}},
+  {"entity_id": "sensor.x50_main_brush_time_left", "state": "260", "attributes": {}},
+  {"entity_id": "sensor.x50_side_brush_left", "state": "76", "attributes": {}},
+  {"entity_id": "sensor.x50_side_brush_time_left", "state": "152", "attributes": {}},
+  {"entity_id": "sensor.x50_filter_left", "state": "90", "attributes": {}},
+  {"entity_id": "sensor.x50_filter_time_left", "state": "135", "attributes": {}},
+  {"entity_id": "sensor.x50_sensor_dirty_left", "state": "65", "attributes": {}},
+  {"entity_id": "sensor.x50_sensor_dirty_time_left", "state": "19", "attributes": {}},
+  {"entity_id": "sensor.x50_wheel_dirty_left", "state": "82", "attributes": {}},
+  {"entity_id": "sensor.x50_wheel_dirty_time_left", "state": "240", "attributes": {}},
+  {"entity_id": "sensor.x50_scale_inhibitor_left", "state": "75", "attributes": {}},
+  {"entity_id": "sensor.x50_scale_inhibitor_time_left", "state": "300", "attributes": {}},
+  {"entity_id": "sensor.x50_mop_pad_left", "state": "70", "attributes": {}},
+  {"entity_id": "sensor.x50_mop_pad_time_left", "state": "56", "attributes": {}},
+  {"entity_id": "sensor.x50_silver_ion_left", "state": "94", "attributes": {}},
+  {"entity_id": "sensor.x50_silver_ion_time_left", "state": "340", "attributes": {}},
+  {"entity_id": "sensor.x50_detergent_left", "state": "80", "attributes": {}},
+  {"entity_id": "sensor.x50_detergent_time_left", "state": "25", "attributes": {}},
+  {"entity_id": "select.x50_suction_level", "state": "turbo", "attributes": {"options": ["quiet", "standard", "strong", "turbo"]}},
+  {"entity_id": "select.x50_cleaning_mode", "state": "sweeping_and_mopping", "attributes": {"options": ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"]}},
+  {"entity_id": "select.x50_mop_pad_humidity", "state": "moist", "attributes": {"options": ["slightly_dry", "moist", "wet"]}},
+  {"entity_id": "select.x50_cleaning_route", "state": "intensive", "attributes": {"options": ["quick", "standard", "intensive"]}},
+  {"entity_id": "select.x50_carpet_cleaning", "state": "remove_mop", "attributes": {"options": ["avoidance", "adaptation", "remove_mop", "ignore", "cross"]}},
+  {"entity_id": "select.x50_cleangenius", "state": "off", "attributes": {"options": ["off", "routine_cleaning", "deep_cleaning"]}},
+  {"entity_id": "select.x50_auto_empty_mode", "state": "high_frequency", "attributes": {"options": ["off", "standard", "high_frequency", "low_frequency"]}},
+  {"entity_id": "select.x50_drying_time", "state": "2h", "attributes": {"options": ["2h", "3h", "4h"]}},
+  {"entity_id": "select.x50_water_temperature", "state": "warm", "attributes": {"options": ["normal", "mild", "warm", "hot"]}},
+  {"entity_id": "select.x50_washing_mode", "state": "deep", "attributes": {"options": ["light", "standard", "deep"]}},
+  {"entity_id": "select.x50_self_clean_frequency", "state": "by_room", "attributes": {"options": ["by_area", "by_time", "by_room"]}},
+  {"entity_id": "switch.x50_carpet_boost", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_obstacle_avoidance", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_floor_direction_cleaning", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_dnd", "state": "off", "attributes": {}},
+  {"entity_id": "switch.x50_child_lock", "state": "off", "attributes": {}},
+  {"entity_id": "switch.x50_voice_assistant", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_resume_cleaning", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_self_clean", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_auto_drying", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_auto_water_refilling", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_silent_drying", "state": "on", "attributes": {}},
+  {"entity_id": "switch.x50_mop_washing_with_detergent", "state": "on", "attributes": {}},
+  {"entity_id": "number.x50_volume", "state": "80", "attributes": {"min": 0, "max": 100, "step": 1}},
+  {"entity_id": "button.x50_self_clean", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_start_auto_empty", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_manual_drying", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_base_station_cleaning", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_empty_water_tank", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_main_brush", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_side_brush", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_filter", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_sensor", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_wheel", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_scale_inhibitor", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_mop_pad", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_silver_ion", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.x50_reset_detergent", "state": "unknown", "attributes": {}}
+]

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.DreamineUiState
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.ui.components.DreamineCard
 import dev.rock3r.dreamine.ui.components.quantityText
 import dev.rock3r.dreamine.ui.components.InfoBanner
@@ -71,14 +72,30 @@ fun DeviceScreen(
     selectedTarget: DetailTarget? = null,
 ) {
     val lowCount = state.consumables.count { it.isLow }
+    val drySummary = if (state.dock.autoDry) "${state.dock.dryMinutes} min dry" else "dry off"
+    val dockSubtitle = if (state.capabilities.supportsWaterTemperature) {
+        "${state.dock.waterTemperatureC} °C wash · $drySummary"
+    } else {
+        val washLabel = state.dock.mopWashLevel?.let { "${RobotCapabilities.mopWashLevelLabel(it)} wash" } ?: "Dock"
+        "$washLabel · $drySummary"
+    }
     val items = listOf(
-        DeviceHubItem(DetailTarget.Dock, "Dock & station", "${state.dock.waterTemperatureC} °C wash · ${if (state.dock.autoDry) "${state.dock.dryMinutes} min dry" else "dry off"}", Icons.Rounded.Settings),
+        DeviceHubItem(DetailTarget.Dock, "Dock & station", dockSubtitle, Icons.Rounded.Settings),
         DeviceHubItem(DetailTarget.Consumables, "Consumables", if (lowCount == 0) "All parts healthy" else quantityText(dev.rock3r.dreamine.R.plurals.parts_need_attention, lowCount), Icons.Rounded.Build),
-        DeviceHubItem(DetailTarget.Ota, "Firmware & OTA", if (state.ota.hasUpdate) "Update ${state.ota.latestVersion} available" else "Up to date · ${state.ota.currentVersion}", Icons.Rounded.Refresh),
+        DeviceHubItem(DetailTarget.Ota, "Firmware & OTA", otaSummaryLabel(state.ota), Icons.Rounded.Refresh),
         DeviceHubItem(DetailTarget.Wifi, "Wi-Fi management", if (state.demoMode) "${state.wifi.connectedSsid} · ${state.wifi.rssiDbm} dBm" else "Not exposed by Home Assistant", Icons.Rounded.Wifi),
         DeviceHubItem(DetailTarget.Matter, "Matter integration", when { !state.matter.available -> if (state.demoMode) "Unavailable in local bridge" else "Not exposed by Home Assistant backend"; state.matter.paired -> "Paired · ${state.matter.version}"; else -> "Not paired" }, Icons.Rounded.Sensors),
         DeviceHubItem(DetailTarget.FindRobot, "Find robot", if (state.findRobotActive) "Locator active" else "Ring and flash the robot", Icons.AutoMirrored.Rounded.VolumeUp),
-        DeviceHubItem(DetailTarget.History, "Cleaning history", if (state.history.isEmpty()) "No completed runs yet" else "${quantityText(dev.rock3r.dreamine.R.plurals.recent_runs, state.history.size)} · ${state.history.first().mode}", Icons.Rounded.History),
+        DeviceHubItem(
+            DetailTarget.History,
+            "Cleaning history",
+            when {
+                state.history.isNotEmpty() -> "${quantityText(dev.rock3r.dreamine.R.plurals.recent_runs, state.history.size)} · ${state.history.first().mode}"
+                !state.demoMode && !state.capabilities.hasCleaningHistory -> "Not reported by integration"
+                else -> "No completed runs yet"
+            },
+            Icons.Rounded.History,
+        ),
         DeviceHubItem(DetailTarget.Preferences, "Robot preferences", "DND, child lock, voice, volume and carpet policy", Icons.Rounded.Tune),
         DeviceHubItem(DetailTarget.DeviceInfo, "Device info & connection", if (state.demoMode) "Demo · tap to connect Home Assistant live" else "Live · ${state.deviceInfo.connectionLabel}", Icons.Rounded.Info),
     )

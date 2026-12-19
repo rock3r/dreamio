@@ -81,6 +81,7 @@ import dev.rock3r.dreamine.model.Consumable
 import dev.rock3r.dreamine.model.DreamineUiState
 import dev.rock3r.dreamine.model.MapEditTool
 import dev.rock3r.dreamine.model.RobotActivity
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.ui.components.ActionTile
 import dev.rock3r.dreamine.ui.components.BannerTone
 import dev.rock3r.dreamine.ui.components.DreamineCard
@@ -173,8 +174,10 @@ private fun HomeHeader(state: DreamineUiState, onOpenConnection: () -> Unit) {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
+            val deviceLabel = state.capabilities.deviceName
+                ?: if (state.demoMode) "X50 Ultra Complete" else "Dreame robot vacuum"
             Text(
-                "X50 Ultra Complete · $backend",
+                "$deviceLabel · $backend",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -727,8 +730,16 @@ private fun DockCard(state: DreamineUiState, onOpenDetail: (DetailTarget) -> Uni
             Spacer(Modifier.height(12.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            DockStat("Water temp", "${state.dock.waterTemperatureC} °C", Modifier.weight(1f))
-            DockStat("Auto dry", if (state.dock.autoDry) "${state.dock.dryMinutes} min" else "Off", Modifier.weight(1f))
+            if (state.capabilities.supportsWaterTemperature) {
+                DockStat("Water temp", "${state.dock.waterTemperatureC} °C", Modifier.weight(1f))
+            } else if (state.dock.mopWashLevel != null) {
+                DockStat("Mop wash", RobotCapabilities.mopWashLevelLabel(state.dock.mopWashLevel), Modifier.weight(1f))
+            } else if (state.dock.selfCleanAreaSqm != null) {
+                DockStat("Wash area", "${state.dock.selfCleanAreaSqm} m²", Modifier.weight(1f))
+            }
+            if (state.capabilities.dryingTimeOptions.isNotEmpty() || state.demoMode) {
+                DockStat("Auto dry", if (state.dock.autoDry) "${state.dock.dryMinutes} min" else "Off", Modifier.weight(1f))
+            }
             DockStat("Wash", if (state.dock.autoWash) "Auto" else "Manual", Modifier.weight(1f))
         }
     }
@@ -756,7 +767,7 @@ private fun OtaCard(state: DreamineUiState, onCheckOta: () -> Unit, onOpenDetail
             Column(Modifier.weight(1f)) {
                 Text("Firmware", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (state.ota.hasUpdate) "Update available · ${state.ota.latestVersion}" else "Up to date · ${state.ota.currentVersion}",
+                    otaSummaryLabel(state.ota),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

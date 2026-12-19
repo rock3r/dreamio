@@ -6,17 +6,20 @@ import dev.rock3r.dreamine.data.DreamineBackend
 import dev.rock3r.dreamine.data.InMemoryConnectionStore
 import dev.rock3r.dreamine.model.BackendConfig
 import dev.rock3r.dreamine.model.BackendMode
+import dev.rock3r.dreamine.model.CleanOrder
 import dev.rock3r.dreamine.model.CleanScope
 import dev.rock3r.dreamine.model.CleanType
 import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.DockSettings
 import dev.rock3r.dreamine.model.FurnitureKind
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.model.RobotStatus
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.StationCommand
 import dev.rock3r.dreamine.model.MapEditTool
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
+import dev.rock3r.dreamine.model.OtaState
 import dev.rock3r.dreamine.model.RobotActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -408,11 +411,23 @@ class DreamineViewModelTest {
                 dockPosition = MapPoint(0.2f, 0.8f),
             )
             return BackendSnapshot(
-                robot = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true, stationBusyLabel = null),
-                dock = DockSettings(autoDry = true, dryMinutes = 180),
-                consumables = listOf(dev.rock3r.dreamine.model.Consumable(1, "Main brush", 70, "~ 140 h left", dev.rock3r.dreamine.model.ConsumableKind.MainBrush)),
+                robot = RobotStatus(name = "Test Robot", activity = RobotActivity.Docked, batteryPercent = 55, isCharging = true, stationBusyLabel = null),
+                dock = DockSettings(autoDry = true, dryMinutes = 180, mopWashLevel = "daily", selfCleanAreaSqm = 25),
+                consumables = listOf(dev.rock3r.dreamine.model.Consumable(1, "Main brush", 80, "~ 240 h left", dev.rock3r.dreamine.model.ConsumableKind.MainBrush)),
+                dndStart = "23:00",
+                dndEnd = "07:00",
                 schedules = emptyList(),
                 map = map,
+                capabilities = RobotCapabilities(
+                    deviceName = "Test Robot",
+                    firmwareLabel = "1234",
+                    routeOptions = listOf("quick", "standard"),
+                    carpetCleaningOptions = listOf("avoidance", "adaptation", "remove_mop", "vacuum_and_mop", "ignore"),
+                    mopWashLevelOptions = listOf("deep", "daily", "water_saving"),
+                    selfCleanAreaRange = 10..35,
+                    supportsWaterTankDrain = true,
+                    hasCleaningHistory = true,
+                ),
             )
         }
 
@@ -509,6 +524,301 @@ class DreamineViewModelTest {
         runCurrent()
         assertTrue(viewModel.uiState.value.ota.hasChecked)
         assertEquals("Just now", viewModel.uiState.value.ota.lastCheckedLabel)
+    }
+
+    @Test
+    fun liveCapabilitiesApplyAndResetOnDisconnect() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        assertEquals(RobotCapabilities.Demo, liveVm.uiState.value.capabilities)
+        assertTrue(liveVm.uiState.value.capabilities.supportsRoute(CleanOrder.EdgeFirst))
+
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+
+            val liveCaps = liveVm.uiState.value.capabilities
+            assertFalse(liveCaps.demo)
+            assertEquals(listOf("quick", "standard"), liveCaps.routeOptions)
+            assertFalse(liveCaps.supportsRoute(CleanOrder.EdgeFirst))
+            assertTrue("vacuum_and_mop" in liveCaps.carpetCleaningOptions)
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+
+        assertEquals(RobotCapabilities.Demo, liveVm.uiState.value.capabilities)
+        assertTrue(liveVm.uiState.value.capabilities.supportsRoute(CleanOrder.EdgeFirst))
+        assertEquals("X50 Ultra Complete", liveVm.uiState.value.robot.name)
+    }
+
+    @Test
+    fun passesChangesAreLocalUntilNextStart() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            fake.commands.clear()
+
+            liveVm.setPasses(2)
+            runCurrent()
+            assertTrue("Changing passes must not trigger a backend command", fake.commands.isEmpty())
+            assertEquals(2, liveVm.uiState.value.passes)
+
+            liveVm.toggleRoomForCleaning(1)
+            liveVm.startCleaning()
+            runCurrent()
+
+            val startCmd = fake.commands.filterIsInstance<BackendCommand.StartCleaning>().single()
+            assertEquals(CleanScope.Rooms, startCmd.scope)
+            assertEquals(listOf(1), startCmd.roomIds)
+            assertEquals(2, startCmd.passes)
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun mopWashLevelAndSelfCleanAreaSendExpectedCommands() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            fake.commands.clear()
+
+            liveVm.setMopWashLevel("deep")
+            liveVm.setSelfCleanArea(25)
+            runCurrent()
+
+            assertEquals("deep", liveVm.uiState.value.dock.mopWashLevel)
+            assertEquals(25, liveVm.uiState.value.dock.selfCleanAreaSqm)
+            assertTrue(fake.commands.contains(BackendCommand.SetOption("mopWashLevel", "deep")))
+            assertTrue(fake.commands.contains(BackendCommand.SetNumber("selfCleanArea", 25f)))
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun liveDndTimesReportsHonestReadOnlyMessageWithoutFakeSave() = runTest(dispatcher) {
+        val fake = FakeBackend()
+        val liveVm = DreamineViewModel(fake, InMemoryConnectionStore())
+        try {
+            liveVm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            assertEquals("23:00", liveVm.uiState.value.dndStart)
+            assertEquals("07:00", liveVm.uiState.value.dndEnd)
+
+            liveVm.setDndTimes("01:00", "05:00")
+            runCurrent()
+
+            assertEquals("23:00", liveVm.uiState.value.dndStart)
+            assertEquals("07:00", liveVm.uiState.value.dndEnd)
+            assertEquals("DND hours are read-only in Home Assistant mode", liveVm.uiState.value.snackbarMessage)
+        } finally {
+            liveVm.disconnectBackend()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun missingEntityDuringConnectSurfacesBackendErrorState() = runTest(dispatcher) {
+        val failing = object : DreamineBackend {
+            override suspend fun testConnection(config: BackendConfig) {
+                throw dev.rock3r.dreamine.data.BackendUnavailableException("Entity vacuum.missing not found in Home Assistant")
+            }
+            override suspend fun fetchSnapshot(config: BackendConfig) = BackendSnapshot()
+            override suspend fun execute(config: BackendConfig, command: BackendCommand): Result<String?> = Result.success(null)
+        }
+        val vm = DreamineViewModel(failing, InMemoryConnectionStore())
+        vm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "ok", vacuumEntity = "vacuum.missing"))
+        runCurrent()
+        assertEquals(ConnectionState.Error("Entity vacuum.missing not found in Home Assistant"), vm.uiState.value.connection)
+        assertTrue(vm.uiState.value.demoMode)
+    }
+
+    @Test
+    fun supplyStatusAndCapabilityLabelsFormatReportedAndUnreportedStatesHonestly() {
+        assertEquals("Detected · level unknown", dev.rock3r.dreamine.ui.screens.supplyStatus("Installed"))
+        assertEquals("Not reported by integration", dev.rock3r.dreamine.ui.screens.supplyStatus("Not reported"))
+        assertEquals("Missing", dev.rock3r.dreamine.ui.screens.supplyStatus("Missing"))
+
+        assertEquals("Vacuum and mop", RobotCapabilities.carpetPolicyLabel("vacuum_and_mop"))
+        assertEquals("Water saving", RobotCapabilities.mopWashLevelLabel("water_saving"))
+        assertEquals("High frequency", RobotCapabilities.autoEmptyModeLabel("high_frequency"))
+        assertEquals(
+            listOf("Avoidance", "Adaptation", "Remove mop", "Ignore", "Cross"),
+            RobotCapabilities.Demo.carpetCleaningOptions.map { RobotCapabilities.carpetPolicyLabel(it) },
+        )
+    }
+
+    @Test
+    fun perSensorDockSupplyGatingHandlesNonePartialAndFullProfiles() {
+        // 1. L20 profile: none of the 4 supply status sensors present -> all 4 "Not reported by integration"
+        // Even if dock settings carried stale "Installed" values, capability gating shows "Not reported by integration".
+        val noneCaps = RobotCapabilities(
+            supportsCleanWaterTankStatus = false,
+            supportsDirtyWaterTankStatus = false,
+            supportsDustBagStatus = false,
+            supportsDetergentStatus = false,
+        )
+        val noneRows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(DockSettings(), noneCaps)
+        assertEquals("Not reported by integration", noneRows.cleanWaterTank)
+        assertEquals("Not reported by integration", noneRows.dirtyWaterTank)
+        assertEquals("Not reported by integration", noneRows.dustBag)
+        assertEquals("Not reported by integration", noneRows.detergent)
+
+        // 2. Partial profile: only clean_water_tank + dust_bag sensors present
+        val partialCaps = RobotCapabilities(
+            supportsCleanWaterTankStatus = true,
+            supportsDirtyWaterTankStatus = false,
+            supportsDustBagStatus = true,
+            supportsDetergentStatus = false,
+        )
+        val partialDock = DockSettings(
+            cleanWaterTank = "Installed",
+            dirtyWaterTank = "Installed",
+            dustBag = "Full",
+            detergent = "Installed",
+        )
+        val partialRows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(partialDock, partialCaps)
+        assertEquals("Detected · level unknown", partialRows.cleanWaterTank)
+        assertEquals("Not reported by integration", partialRows.dirtyWaterTank)
+        assertEquals("Full", partialRows.dustBag)
+        assertEquals("Not reported by integration", partialRows.detergent)
+
+        // 3. Demo / X50 full set: all four sensors supported
+        assertTrue(RobotCapabilities.Demo.supportsCleanWaterTankStatus)
+        assertTrue(RobotCapabilities.Demo.supportsDirtyWaterTankStatus)
+        assertTrue(RobotCapabilities.Demo.supportsDustBagStatus)
+        assertTrue(RobotCapabilities.Demo.supportsDetergentStatus)
+        val demoRows = dev.rock3r.dreamine.ui.screens.dockSupplyRows(DockSettings(), RobotCapabilities.Demo)
+        assertEquals("Detected · level unknown", demoRows.cleanWaterTank)
+        assertEquals("Detected · level unknown", demoRows.dirtyWaterTank)
+        assertEquals("Detected · level unknown", demoRows.dustBag)
+        assertEquals("Detected · level unknown", demoRows.detergent)
+    }
+
+    @Test
+    fun batteryChargingLabelDistinguishesChargingDockedReadyAndOnBattery() {
+        // Demo default remains "charging"
+        val demoRobot = RobotStatus()
+        assertTrue(demoRobot.isCharging)
+        assertEquals("charging", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(demoRobot))
+
+        // Docked with charging_completed (isCharging = false) -> "ready on dock", not "charging" or "on battery"
+        val chargedDocked = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 100, isCharging = false)
+        assertEquals("Ready on dock", chargedDocked.activity.label)
+        assertEquals("ready on dock", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(chargedDocked))
+
+        // Actively cleaning off dock -> "on battery"
+        val cleaning = RobotStatus(activity = RobotActivity.Cleaning, batteryPercent = 74, isCharging = false)
+        assertEquals("on battery", dev.rock3r.dreamine.ui.screens.batteryChargingLabel(cleaning))
+    }
+
+    @Test
+    fun otaSummaryLabelDoesNotClaimUpToDateUntilChecked() {
+        val unchecked = OtaState(currentVersion = "1234", latestVersion = "1234", hasUpdate = false, hasChecked = false)
+        val uncheckedLabel = dev.rock3r.dreamine.ui.screens.otaSummaryLabel(unchecked)
+        assertFalse(
+            "Unchecked OTA label must not contain 'Up to date', got: $uncheckedLabel",
+            uncheckedLabel.contains("Up to date", ignoreCase = true),
+        )
+        assertEquals("Firmware 1234 · not checked", uncheckedLabel)
+
+        val checkedCurrent = OtaState(currentVersion = "1234", latestVersion = "1234", hasUpdate = false, hasChecked = true)
+        val checkedLabel = dev.rock3r.dreamine.ui.screens.otaSummaryLabel(checkedCurrent)
+        assertTrue(checkedLabel.startsWith("Up to date"))
+        assertEquals("Up to date · 1234", checkedLabel)
+
+        val updateAvailable = OtaState(currentVersion = "1234", latestVersion = "1300", hasUpdate = true, hasChecked = true)
+        assertEquals("Update available · 1300", dev.rock3r.dreamine.ui.screens.otaSummaryLabel(updateAvailable))
+    }
+
+    @Test
+    fun cleanPassesAreDisabledWithHintForLiveWholeHomeAndEnabledForRoomsOrDemo() {
+        assertTrue(dev.rock3r.dreamine.ui.screens.passesEnabled(demoMode = true, scope = CleanScope.WholeHome))
+        assertEquals(2, dev.rock3r.dreamine.ui.screens.effectivePasses(demoMode = true, scope = CleanScope.WholeHome, passes = 2))
+        assertNull(dev.rock3r.dreamine.ui.screens.passesHint(demoMode = true, scope = CleanScope.WholeHome))
+
+        assertFalse(dev.rock3r.dreamine.ui.screens.passesEnabled(demoMode = false, scope = CleanScope.WholeHome))
+        assertEquals(1, dev.rock3r.dreamine.ui.screens.effectivePasses(demoMode = false, scope = CleanScope.WholeHome, passes = 2))
+        assertEquals(
+            "Passes apply to room cleaning in Home Assistant mode",
+            dev.rock3r.dreamine.ui.screens.passesHint(demoMode = false, scope = CleanScope.WholeHome),
+        )
+
+        assertTrue(dev.rock3r.dreamine.ui.screens.passesEnabled(demoMode = false, scope = CleanScope.Rooms))
+        assertEquals(2, dev.rock3r.dreamine.ui.screens.effectivePasses(demoMode = false, scope = CleanScope.Rooms, passes = 2))
+        assertNull(dev.rock3r.dreamine.ui.screens.passesHint(demoMode = false, scope = CleanScope.Rooms))
+    }
+
+    @Test
+    fun vectorGeometrySnapshotClearsStaleFallbackMapImage() = runTest(dispatcher) {
+        val stubBitmap = object : androidx.compose.ui.graphics.ImageBitmap {
+            override val width: Int = 32
+            override val height: Int = 32
+            override val config = androidx.compose.ui.graphics.ImageBitmapConfig.Argb8888
+            override val colorSpace = androidx.compose.ui.graphics.colorspace.ColorSpaces.Srgb
+            override val hasAlpha: Boolean = true
+            override fun readPixels(buffer: IntArray, startX: Int, startY: Int, width: Int, height: Int, bufferOffset: Int, stride: Int) = Unit
+            override fun prepareToDraw() = Unit
+        }
+        val baseMap = SavedMap(
+            id = 7,
+            name = "Test Map",
+            floorName = "Live map #7",
+            rooms = listOf(
+                dev.rock3r.dreamine.model.Room(
+                    1,
+                    "Living Room",
+                    dev.rock3r.dreamine.model.RoomKind.LivingRoom,
+                    listOf(MapPoint(0.1f, 0.1f), MapPoint(0.9f, 0.1f), MapPoint(0.9f, 0.9f), MapPoint(0.1f, 0.9f)),
+                    20f,
+                ),
+            ),
+        )
+        val geometry = dev.rock3r.dreamine.model.MapGeometry(
+            gridWidth = 10,
+            gridHeight = 10,
+            gridOriginX = 0f,
+            gridOriginY = 0f,
+            gridSizeMm = 100f,
+            floorRuns = mapOf(1 to listOf(dev.rock3r.dreamine.model.MapRun(0, 0, 10))),
+        )
+        var emitGeometry = false
+        val dynamicBackend = object : DreamineBackend {
+            override suspend fun testConnection(config: BackendConfig) = Unit
+            override suspend fun fetchSnapshot(config: BackendConfig): BackendSnapshot {
+                return if (!emitGeometry) {
+                    BackendSnapshot(map = baseMap, mapImage = stubBitmap)
+                } else {
+                    BackendSnapshot(map = baseMap.copy(geometry = geometry), mapImage = null)
+                }
+            }
+            override suspend fun execute(config: BackendConfig, command: BackendCommand): Result<String?> =
+                Result.success(null)
+        }
+        val vm = DreamineViewModel(dynamicBackend, InMemoryConnectionStore())
+        try {
+            vm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+            runCurrent()
+            assertEquals(stubBitmap, vm.uiState.value.mapImage)
+            assertNull(vm.uiState.value.currentMap.geometry)
+
+            emitGeometry = true
+            advanceTimeBy(2200)
+            runCurrent()
+            assertEquals(geometry, vm.uiState.value.currentMap.geometry)
+            assertNull("Vector geometry map must clear stale fallback bitmap", vm.uiState.value.mapImage)
+        } finally {
+            vm.disconnectBackend()
+            runCurrent()
+        }
     }
 
 }
