@@ -28,6 +28,17 @@ LAN cleartext HTTP is permitted (`usesCleartextTraffic`) for local testing; HTTP
   - Consumable resets and station wash/empty/dry/self-clean actions.
 - Consumables, cleaning history, firmware metadata and capability states when reported by the Home Assistant integration.
 
+## Local vector map
+
+- When the `dreame_vacuum` integration exposes `/api/camera_map_data_proxy/<map camera>`, Dreamine fetches that raw map payload (grid runs, walls, rooms, robot/charger pose) and draws the floor plan itself in Compose. The camera PNG is only fetched as a fallback for integrations without raw map data.
+- The vector map uses the app's own palette, label pills, selection overlays and robot marker, so it follows theme/dynamic colour and stays crisp while zooming. Room hit testing uses the real floor cells instead of bounding boxes when geometry is present.
+- Raw map geometry contains personal floor-plan data; it is only fetched from the user's local Home Assistant and never logged or committed.
+
+## Read-only / unavailable entities
+
+- Home Assistant can expose some entities as `unavailable` (on the test X50, `select.*_cleaning_mode`, suction, humidity and route selectors are unavailable even though their attributes are readable). Dreamine shows cleaning type as read-only with a clear subtitle when its select entity is unavailable and refuses to send a no-op command.
+- Commands to unavailable entities return a visible failure message instead of optimistically appearing to succeed and then reverting on the next poll.
+
 ## Known differences in live mode
 
 - Zone/Spot clean and local map markups need the future local-broker implementation; live edits stay on-device.

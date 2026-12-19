@@ -7,6 +7,7 @@ import dev.rock3r.dreamine.data.InMemoryConnectionStore
 import dev.rock3r.dreamine.model.BackendConfig
 import dev.rock3r.dreamine.model.BackendMode
 import dev.rock3r.dreamine.model.CleanScope
+import dev.rock3r.dreamine.model.CleanType
 import dev.rock3r.dreamine.model.ConnectionState
 import dev.rock3r.dreamine.model.DockSettings
 import dev.rock3r.dreamine.model.FurnitureKind
@@ -336,6 +337,35 @@ class DreamineViewModelTest {
         }
         assertTrue(liveVm.uiState.value.demoMode)
         assertEquals(ConnectionState.Demo, liveVm.uiState.value.connection)
+    }
+
+    @Test
+    fun readOnlyCleaningModeIsRejectedWithoutSendingCommand() = runTest(dispatcher) {
+        val commands = mutableListOf<BackendCommand>()
+        val readOnly = object : DreamineBackend {
+            override suspend fun testConnection(config: BackendConfig) = Unit
+            override suspend fun fetchSnapshot(config: BackendConfig) = BackendSnapshot(
+                robot = RobotStatus(activity = RobotActivity.Docked, batteryPercent = 90),
+                cleanType = CleanType.MopAfterSweep,
+                cleanTypeEditable = false,
+            )
+            override suspend fun execute(config: BackendConfig, command: BackendCommand): Result<String?> {
+                commands += command
+                return Result.success(null)
+            }
+        }
+        val vm = DreamineViewModel(readOnly, InMemoryConnectionStore())
+        vm.connectBackend(BackendConfig(mode = BackendMode.HomeAssistant, baseUrl = "http://ha", token = "token"))
+        runCurrent()
+        assertFalse(vm.uiState.value.cleanTypeEditable)
+        assertEquals(CleanType.MopAfterSweep, vm.uiState.value.cleanType)
+        vm.setCleanType(CleanType.Vacuum)
+        runCurrent()
+        assertEquals(CleanType.MopAfterSweep, vm.uiState.value.cleanType)
+        assertTrue(commands.isEmpty())
+        assertEquals("Cleaning type is read-only in Home Assistant · change it on the robot", vm.uiState.value.snackbarMessage)
+        vm.disconnectBackend()
+        runCurrent()
     }
 
     private class FakeBackend : DreamineBackend {

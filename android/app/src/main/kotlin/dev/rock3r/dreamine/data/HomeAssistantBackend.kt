@@ -34,8 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.util.zip.GZIPInputStream
 import java.net.URL
 import java.net.URLEncoder
 
@@ -47,6 +49,9 @@ import java.net.URLEncoder
 class HomeAssistantBackend : DreamineBackend {
     private var cachedMapStamp: String? = null
     private var cachedMapBitmap: ImageBitmap? = null
+    private var cachedRawMapStamp: String? = null
+    private var cachedRawMap: ParsedRawMap? = null
+    @Volatile private var lastStates: HaStates? = null
 
     override suspend fun testConnection(config: BackendConfig) {
         withContext(Dispatchers.IO) { request(config, "GET", "/api/") }
@@ -55,11 +60,14 @@ class HomeAssistantBackend : DreamineBackend {
     override suspend fun fetchSnapshot(config: BackendConfig): BackendSnapshot = withContext(Dispatchers.IO) {
         val statesJson = request(config, "GET", "/api/states")
         val states = parseStates(statesJson)
+        lastStates = states
         val vacuum = config.vacuumEntity
         val attrs = states.attrs(vacuum)
         val cameraAttrs = states.attrs(config.cameraEntity)
-        val map = buildMap(cameraAttrs)
-        val image = loadMapImage(config, states, config.cameraEntity)
+        val rawMap = loadRawMap(config, states, config.cameraEntity)
+        val map = buildMap(cameraAttrs, rawMap)
+        // Prefer our own vector map when raw geometry is available; only fetch the HA camera bitmap as a fallback.
+        val image = if (rawMap == null) loadMapImage(config, states, config.cameraEntity) else null
 
         val firmwareRaw = states.state("sensor.${suffix(vacuum)}_firmware_version")
         val firmware = firmwareRaw ?: "Unknown"
@@ -71,6 +79,7 @@ class HomeAssistantBackend : DreamineBackend {
             consumables = buildConsumables(states, vacuum),
             dock = buildDock(states, vacuum),
             cleanType = buildCleanType(states, vacuum, attrs),
+            cleanTypeEditable = states.isAvailable("select.${suffix(vacuum)}_cleaning_mode"),
             suction = buildSuction(states, vacuum, attrs),
             mopHumidity = when (states.state("select.${suffix(vacuum)}_mop_pad_humidity")) {
                 "slightly_dry" -> MopHumidity.SlightlyDry
@@ -301,7 +310,156 @@ class HomeAssistantBackend : DreamineBackend {
         return out.take(12)
     }
 
-    private fun buildMap(cameraAttrs: JSONObject?): SavedMap? {
+    private fun buildMap(cameraAttrs: JSONObject?, rawMap: ParsedRawMap?): SavedMap? {
+        if (rawMap != null) buildGeometryMap(cameraAttrs, rawMap)?.let { return it }
+        return buildBitmapMap(cameraAttrs)
+    }
+
+    private fun buildGeometryMap(cameraAttrs: JSONObject?, rawMap: ParsedRawMap): SavedMap? {
+        val grid = rawMap.geometry
+        val spanX = grid.gridWidth * grid.gridSizeMm
+        val spanY = grid.gridHeight * grid.gridSizeMm
+        fun nx(x: Float) = ((x - grid.gridOriginX) / spanX).coerceIn(0f, 1f)
+        fun ny(y: Float) = (1f - (y - grid.gridOriginY) / spanY).coerceIn(0f, 1f)
+        fun point(x: Float, y: Float) = MapPoint(nx(x), ny(y))
+        fun rect(x0: Float, y0: Float, x1: Float, y1: Float): MapRect {
+            val a = point(x0, y0)
+            val b = point(x1, y1)
+            return MapRect(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
+        }
+
+        data class RoomMeta(val name: String, val order: Int, val floor: String, val visible: Boolean)
+        val meta = mutableMapOf<Int, RoomMeta>()
+        cameraAttrs?.optJSONObject("rooms")?.let { roomsObj ->
+            val keys = roomsObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val o = roomsObj.optJSONObject(key) ?: continue
+                val id = o.optInt("room_id", key.toIntOrNull() ?: continue)
+                meta[id] = RoomMeta(
+                    name = o.optString("name", "Room $id"),
+                    order = o.optInt("order", id),
+                    floor = o.optString("floor_material", "Wood"),
+                    visible = !o.optString("visibility", "Visible").equals("Hidden", ignoreCase = true),
+                )
+            }
+        }
+        val roomIds = linkedSetOf<Int>()
+        roomIds += meta.filterValues { it.visible }.keys
+        roomIds += rawMap.roomBounds.keys
+        roomIds += rawMap.geometry.floorRuns.keys
+        if (roomIds.isEmpty()) return null
+        val sortedIds = roomIds.sortedWith(compareBy({ meta[it]?.order ?: rawMap.segmentOrder[it] ?: it }, { it }))
+        val rooms = mutableListOf<Room>()
+        sortedIds.forEach { id ->
+            val m = meta[id]
+            if (m != null && !m.visible) return@forEach
+            val bounds = rawMap.roomBounds[id] ?: grid.roomCentroids[id]?.let { c ->
+                MapRect(
+                    (c.x - 0.06f).coerceAtLeast(0f),
+                    (c.y - 0.06f).coerceAtLeast(0f),
+                    (c.x + 0.06f).coerceAtMost(1f),
+                    (c.y + 0.06f).coerceAtMost(1f),
+                )
+            } ?: return@forEach
+            val name = m?.name ?: "Room $id"
+            val boundsArea = (bounds.width * spanX / 1000f) * (bounds.height * spanY / 1000f)
+            rooms += Room(
+                id = id,
+                name = name,
+                kind = kindFor(name),
+                polygon = listOf(
+                    MapPoint(bounds.left, bounds.top), MapPoint(bounds.right, bounds.top),
+                    MapPoint(bounds.right, bounds.bottom), MapPoint(bounds.left, bounds.bottom),
+                ),
+                areaSqM = (rawMap.roomAreasSqM[id] ?: boundsArea).coerceAtLeast(1f),
+                floorMaterial = m?.floor ?: "Wood",
+                cleanOrder = m?.order ?: rawMap.segmentOrder[id] ?: id,
+                labelPosition = grid.roomCentroids[id] ?: bounds.center,
+            )
+        }
+        if (rooms.isEmpty()) return null
+
+        val noGo = cameraAttrs?.optJSONArray("no_go_areas")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val r = rect(
+                    o.optDouble("x0", 0.0).toFloat(), o.optDouble("y0", 0.0).toFloat(),
+                    o.optDouble("x1", 0.0).toFloat(), o.optDouble("y1", 0.0).toFloat(),
+                )
+                NoGoZone(i + 1, r, "No-go area ${i + 1}")
+            }
+        } ?: emptyList()
+        val noMop = cameraAttrs?.optJSONArray("no_mopping_areas")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val r = rect(
+                    o.optDouble("x0", 0.0).toFloat(), o.optDouble("y0", 0.0).toFloat(),
+                    o.optDouble("x1", 0.0).toFloat(), o.optDouble("y1", 0.0).toFloat(),
+                )
+                NoMopZone(i + 1, r, "No-mop area ${i + 1}")
+            }
+        } ?: emptyList()
+        val carpets = cameraAttrs?.optJSONArray("carpets")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val xs = listOf("x0", "x1", "x2", "x3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
+                val ys = listOf("y0", "y1", "y2", "y3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
+                if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
+                CarpetZone(i + 1, rect(xs.min(), ys.min(), xs.max(), ys.max()), "Carpet ${i + 1}")
+            }
+        } ?: emptyList()
+        val walls = cameraAttrs?.optJSONArray("virtual_walls")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                WallSegment(
+                    i + 1,
+                    point(o.optDouble("x0", 0.0).toFloat(), o.optDouble("y0", 0.0).toFloat()),
+                    point(o.optDouble("x1", 0.0).toFloat(), o.optDouble("y1", 0.0).toFloat()),
+                )
+            }
+        } ?: emptyList()
+        val furniture = cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val type = o.optString("type", "Furniture")
+                FurnitureItem(
+                    id = i + 1,
+                    point = point(o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat()),
+                    kind = furnitureKind(type),
+                    label = type,
+                )
+            }
+        } ?: emptyList()
+        val cameraVacuum = cameraAttrs?.optJSONObject("vacuum_position")
+        val cameraCharger = cameraAttrs?.optJSONObject("charger_position")
+        val robotPos = rawMap.robotPosition ?: cameraVacuum?.let {
+            point(it.optDouble("x", 0.0).toFloat(), it.optDouble("y", 0.0).toFloat())
+        } ?: MapPoint(0.5f, 0.5f)
+        val dockPos = rawMap.dockPosition ?: cameraCharger?.let {
+            point(it.optDouble("x", 0.0).toFloat(), it.optDouble("y", 0.0).toFloat())
+        } ?: MapPoint(0.5f, 0.9f)
+        val mapId = cameraAttrs?.optInt("map_id", 1) ?: 1
+        return SavedMap(
+            id = mapId,
+            name = cameraAttrs?.optString("map_name", "").orEmpty().ifBlank { "Current map" },
+            floorName = "Live map #$mapId",
+            rooms = rooms,
+            noGoZones = noGo,
+            walls = walls,
+            carpets = carpets,
+            noMopZones = noMop,
+            furniture = furniture,
+            robotPosition = robotPos,
+            robotHeadingDeg = rawMap.robotHeadingDeg,
+            path = emptyList(),
+            dockPosition = dockPos,
+            updatedLabel = "Live from robot",
+            geometry = grid,
+        )
+    }
+
+    private fun buildBitmapMap(cameraAttrs: JSONObject?): SavedMap? {
         val roomsObj = cameraAttrs?.optJSONObject("rooms") ?: return null
         data class RawRoom(val id: Int, val name: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val order: Int, val floor: String)
         val raw = mutableListOf<RawRoom>()
@@ -456,6 +614,45 @@ class HomeAssistantBackend : DreamineBackend {
             "tv" in n || "television" in n -> FurnitureKind.Tv
             else -> FurnitureKind.Table
         }
+    }
+
+    @Synchronized
+    private fun loadRawMap(config: BackendConfig, states: HaStates, cameraEntity: String): ParsedRawMap? {
+        val camera = states.objectFor(cameraEntity) ?: return cachedRawMap
+        val attrs = camera.optJSONObject("attributes")
+        val stamp = listOf(
+            cameraEntity,
+            attrs?.optString("frame_id", "") ?: "",
+            attrs?.optString("map_id", "") ?: "",
+            camera.optString("last_updated", ""),
+        ).joinToString("|")
+        if (stamp == cachedRawMapStamp) return cachedRawMap
+        val path = "/api/camera_map_data_proxy/${URLEncoder.encode(cameraEntity, Charsets.UTF_8.name()).replace("+", "%20")}"
+        return try {
+            val bytes = requestBytes(config, path)
+            val text = maybeGunzip(bytes).toString(Charsets.UTF_8)
+            val parsed = RawMapParser.parse(JSONObject(text))
+            cachedRawMapStamp = stamp
+            cachedRawMap = parsed
+            parsed
+        } catch (e: BackendAuthException) {
+            throw e
+        } catch (e: BackendUnavailableException) {
+            if (e.message?.contains("HTTP 404") == true) {
+                cachedRawMapStamp = stamp
+                cachedRawMap = null
+            }
+            cachedRawMap
+        } catch (_: Exception) {
+            cachedRawMap
+        }
+    }
+
+    private fun maybeGunzip(bytes: ByteArray): ByteArray {
+        if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            return GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
+        }
+        return bytes
     }
 
     private fun loadMapImage(config: BackendConfig, states: HaStates, cameraEntity: String): ImageBitmap? {
@@ -649,9 +846,24 @@ class HomeAssistantBackend : DreamineBackend {
             return raw.takeIf { it.isNotBlank() && it != "null" && it != "unavailable" && it != "unknown" }
         }
         fun attrs(id: String): JSONObject? = map[id]?.optJSONObject("attributes")
+        fun isAvailable(id: String): Boolean {
+            val raw = map[id]?.optString("state") ?: return false
+            return raw.isNotBlank() && raw != "unavailable"
+        }
+        fun friendlyName(id: String): String? =
+            map[id]?.optJSONObject("attributes")?.optString("friendly_name")?.takeIf { it.isNotBlank() }
     }
 
     private fun postService(config: BackendConfig, domain: String, service: String, body: JSONObject) {
+        val entity = body.optString("entity_id")
+        if (entity.isNotBlank()) {
+            val states = lastStates
+            if (states != null && !states.isAvailable(entity)) {
+                val label = states.friendlyName(entity)
+                    ?: entity.substringAfter('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
+                throw BackendUnavailableException("$label is unavailable in Home Assistant")
+            }
+        }
         request(config, "POST", "/api/services/$domain/$service", body.toString().toByteArray())
     }
 

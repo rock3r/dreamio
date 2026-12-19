@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -49,6 +51,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -70,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import dev.rock3r.dreamine.model.CarpetZone
 import dev.rock3r.dreamine.model.FurnitureItem
 import dev.rock3r.dreamine.model.MapEditTool
+import dev.rock3r.dreamine.model.MapGeometry
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.NoGoZone
@@ -83,6 +91,48 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private val LightFloorPalette = listOf(
+    Color(0xFFBFD9FF), Color(0xFFFFE0A3), Color(0xFFD9C9FF), Color(0xFFB9E8D2),
+    Color(0xFFFFCDB8), Color(0xFFB9E4EE), Color(0xFFF3DCB3), Color(0xFFE4C7EE), Color(0xFFCFE6B8),
+)
+private val DarkFloorPalette = listOf(
+    Color(0xFF21435E), Color(0xFF5A4721), Color(0xFF41335E), Color(0xFF224C3A),
+    Color(0xFF5A362A), Color(0xFF1F4950), Color(0xFF544523), Color(0xFF4B2F54), Color(0xFF364A28),
+)
+
+private data class GeometryPaths(
+    val floors: Map<Int, Path>,
+    val walls: Path?,
+)
+
+private fun buildRunPath(runs: List<dev.rock3r.dreamine.model.MapRun>, width: Int, height: Int): Path {
+    val path = Path()
+    runs.forEach { run ->
+        val left = run.x.toFloat() / width
+        val right = (run.x + run.count).toFloat() / width
+        val top = 1f - (run.y + 1).toFloat() / height
+        val bottom = 1f - run.y.toFloat() / height
+        // Tiny row overlap prevents hairline antialias seams between grid rows.
+        path.addRect(Rect(left, top, right, (bottom + 0.0004f).coerceAtMost(1.0004f)))
+    }
+    return path
+}
+
+private fun buildGeometryPaths(geometry: MapGeometry): GeometryPaths = GeometryPaths(
+    floors = geometry.floorRuns.mapValues { (_, runs) -> buildRunPath(runs, geometry.gridWidth, geometry.gridHeight) },
+    walls = geometry.wallRuns.takeIf { it.isNotEmpty() }?.let { buildRunPath(it, geometry.gridWidth, geometry.gridHeight) },
+)
+
+private fun DrawScope.drawGeometryPath(path: Path, t: MapTransform, color: Color) {
+    clipRect(t.originX, t.originY, t.originX + t.width, t.originY + t.height) {
+        translate(t.originX, t.originY) {
+            scale(t.width, t.height, Offset.Zero) {
+                drawPath(path, color)
+            }
+        }
+    }
+}
 
 private data class MapTransform(
     val originX: Float,
@@ -182,6 +232,12 @@ fun DreamineMapCanvas(
         scheme.tertiaryContainer.copy(alpha = 0.78f) to scheme.onTertiaryContainer,
         scheme.secondaryContainer.copy(alpha = 0.75f) to scheme.onSecondaryContainer,
     )
+    val geometry = map.geometry
+    val geometryPaths = remember(map.id, geometry) { geometry?.let { buildGeometryPaths(it) } }
+    val usingRaster = mapImage != null && geometry == null
+    val hasGeometry = geometry != null
+    val floorPalette = if (scheme.surface.luminance() < 0.5f) DarkFloorPalette else LightFloorPalette
+    val wallColor = if (scheme.surface.luminance() < 0.5f) Color(0xFFACC6C1) else Color(0xFF355451)
 
     Box(
         modifier = modifier
@@ -201,7 +257,10 @@ fun DreamineMapCanvas(
                         MapEditTool.None -> detectTapGestures { pos ->
                             val t = mapTransform(canvasSize, zoom, Offset(panX, panY), padPx)
                             val p = t.toNormalized(pos)
-                            currentMap.rooms.firstOrNull { pointInPolygon(p, it.polygon) }?.let { currentOnRoomTap(it.id) }
+                            val exactId = currentMap.geometry?.segmentAt(p.x, p.y)
+                            val room = exactId?.let { id -> currentMap.rooms.firstOrNull { it.id == id } }
+                                ?: currentMap.rooms.firstOrNull { pointInPolygon(p, it.polygon) }
+                            room?.let { currentOnRoomTap(it.id) }
                         }
                         MapEditTool.Spot -> detectTapGestures { pos ->
                             val t = mapTransform(canvasSize, zoom, Offset(panX, panY), padPx)
@@ -283,8 +342,42 @@ fun DreamineMapCanvas(
                 },
         ) {
             val t = transformAt(canvasSize)
-            drawRect(if (mapImage != null) scheme.surfaceContainerLowest else scheme.surfaceContainerLow)
-            if (mapImage == null) {
+            drawRect(
+                if (hasGeometry || mapImage != null) scheme.surfaceContainerLowest else scheme.surfaceContainerLow,
+            )
+            if (hasGeometry) {
+                drawRoundRect(
+                    color = scheme.surfaceContainerHighest.copy(alpha = 0.42f),
+                    topLeft = Offset(t.originX - 4.dp.toPx(), t.originY - 4.dp.toPx()),
+                    size = Size(t.width + 8.dp.toPx(), t.height + 8.dp.toPx()),
+                    cornerRadius = CornerRadius(18.dp.toPx()),
+                )
+                geometryPaths?.floors?.forEach { (id, path) ->
+                    val roomIndex = map.rooms.indexOfFirst { it.id == id }.let { if (it >= 0) it else id }
+                    drawGeometryPath(path, t, floorPalette[roomIndex % floorPalette.size])
+                }
+                selectedRoomIds.forEach { id ->
+                    geometryPaths?.floors?.get(id)?.let { drawGeometryPath(it, t, scheme.primary.copy(alpha = 0.24f)) }
+                }
+                geometryPaths?.walls?.let { drawGeometryPath(it, t, wallColor.copy(alpha = 0.92f)) }
+                geometry.walls.forEach { wall ->
+                    val a = t.toPx(wall.start)
+                    val b = t.toPx(wall.end)
+                    drawLine(
+                        color = wallColor,
+                        start = a,
+                        end = b,
+                        strokeWidth = (if (compact) 1.4.dp else 2.2.dp).toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            } else if (mapImage != null) {
+                drawImage(
+                    image = mapImage,
+                    dstOffset = IntOffset(t.originX.roundToInt(), t.originY.roundToInt()),
+                    dstSize = IntSize(t.width.roundToInt().coerceAtLeast(1), t.height.roundToInt().coerceAtLeast(1)),
+                )
+            } else {
                 // Paper grid
                 val gridColor = scheme.outlineVariant.copy(alpha = 0.22f)
                 val step = 40.dp.toPx()
@@ -305,25 +398,20 @@ fun DreamineMapCanvas(
                     size = Size(t.width + 8.dp.toPx(), t.height + 8.dp.toPx()),
                     cornerRadius = CornerRadius(18.dp.toPx()),
                 )
-            } else {
-                drawImage(
-                    image = mapImage,
-                    dstOffset = IntOffset(t.originX.roundToInt(), t.originY.roundToInt()),
-                    dstSize = IntSize(t.width.roundToInt().coerceAtLeast(1), t.height.roundToInt().coerceAtLeast(1)),
-                )
             }
 
             // Rooms
             map.rooms.forEachIndexed { index, room ->
                 val selected = room.id in selectedRoomIds
-                if (mapImage != null) {
+                if (usingRaster) {
                     if (selected) {
-                        val c = t.toPx(polygonCentroid(room.polygon))
+                        val c = t.toPx(room.labelPosition ?: polygonCentroid(room.polygon))
                         drawCircle(scheme.primary.copy(alpha = 0.88f), radius = 10.dp.toPx(), center = c)
                         drawCircle(scheme.onPrimary, radius = 3.5.dp.toPx(), center = c)
                     }
                     return@forEachIndexed
                 }
+                if (hasGeometry) return@forEachIndexed
                 val path = Path().apply {
                     room.polygon.forEachIndexed { i, p ->
                         val o = t.toPx(p)
@@ -352,7 +440,7 @@ fun DreamineMapCanvas(
             }
 
             // Carpets
-            if (mapImage == null) map.carpets.forEach { carpet ->
+            if (!usingRaster) map.carpets.forEach { carpet ->
                 val a = t.toPx(MapPoint(carpet.rect.left, carpet.rect.top))
                 val b = t.toPx(MapPoint(carpet.rect.right, carpet.rect.bottom))
                 val rectSize = Size(b.x - a.x, b.y - a.y)
@@ -378,7 +466,7 @@ fun DreamineMapCanvas(
             }
 
             // No-mop zones
-            if (mapImage == null) map.noMopZones.forEach { zone ->
+            if (!usingRaster) map.noMopZones.forEach { zone ->
                 val a = t.toPx(MapPoint(zone.rect.left, zone.rect.top))
                 val b = t.toPx(MapPoint(zone.rect.right, zone.rect.bottom))
                 val sizeZ = Size(b.x - a.x, b.y - a.y)
@@ -392,7 +480,7 @@ fun DreamineMapCanvas(
             }
 
             // No-go zones
-            if (mapImage == null) map.noGoZones.forEach { zone ->
+            if (!usingRaster) map.noGoZones.forEach { zone ->
                 val a = t.toPx(MapPoint(zone.rect.left, zone.rect.top))
                 val b = t.toPx(MapPoint(zone.rect.right, zone.rect.bottom))
                 val sizeZ = Size(b.x - a.x, b.y - a.y)
@@ -426,7 +514,7 @@ fun DreamineMapCanvas(
             }
 
             // Walls (custom + explicit partitions)
-            if (mapImage == null) map.walls.forEach { wall ->
+            if (!usingRaster) map.walls.forEach { wall ->
                 val a = t.toPx(wall.start)
                 val b = t.toPx(wall.end)
                 drawLine(scheme.outline, a, b, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
@@ -434,7 +522,7 @@ fun DreamineMapCanvas(
             }
 
             // Furniture: only shown while placing/moving furniture so it never obscures room labels.
-            if (editTool == MapEditTool.Furniture && mapImage == null) {
+            if (editTool == MapEditTool.Furniture && !usingRaster) {
                 map.furniture.forEach { item ->
                     val p = t.toPx(item.point)
                     val r = (if (compact) 4.dp.toPx() else 6.dp.toPx())
@@ -449,11 +537,19 @@ fun DreamineMapCanvas(
             }
 
             // Room labels are drawn last over polygon fills and rug overlays with an opaque pill backdrop.
-            if (mapImage == null) {
+            if (!usingRaster) {
                 val robotPx = t.toPx(map.robotPosition)
-                map.rooms.forEachIndexed { index, room ->
+                val placedLabels = mutableListOf<Rect>()
+                val labelGap = 3.dp.toPx()
+                fun collides(l: Float, top: Float, w: Float, h: Float): Boolean = placedLabels.any { o ->
+                    l < o.right + labelGap && l + w > o.left - labelGap && top < o.bottom + labelGap && top + h > o.top - labelGap
+                }
+                val orderedRooms = map.rooms.sortedWith(
+                    compareByDescending<Room> { it.id in selectedRoomIds }.thenByDescending { it.areaSqM },
+                )
+                orderedRooms.forEach { room ->
                     val selected = room.id in selectedRoomIds
-                    val center = t.toPx(polygonCentroid(room.polygon))
+                    val center = t.toPx(room.labelPosition ?: polygonCentroid(room.polygon))
                     val nearRobot = kotlin.math.hypot((center.x - robotPx.x).toDouble(), (center.y - robotPx.y).toDouble()) < 34.dp.toPx()
                     val labelCenter = if (nearRobot) Offset(center.x, center.y - 18.dp.toPx()) else center
                     val maxTextWidth = (t.width * 0.42f).toInt().coerceAtLeast(1)
@@ -476,10 +572,37 @@ fun DreamineMapCanvas(
                     ) else null
                     val pillW = maxOf(nameLayout.size.width, areaLayout?.size?.width ?: 0).toFloat() + 12.dp.toPx()
                     val pillH = nameLayout.size.height.toFloat() + (areaLayout?.size?.height ?: 0) + 8.dp.toPx()
-                    val pillLeft = (labelCenter.x - pillW / 2f).coerceIn(t.originX + 2.dp.toPx(), t.originX + t.width - pillW - 2.dp.toPx())
-                    val pillTop = (labelCenter.y - pillH / 2f).coerceIn(t.originY + 2.dp.toPx(), t.originY + t.height - pillH - 2.dp.toPx())
+                    val minLeft = t.originX + 2.dp.toPx()
+                    val maxLeft = (t.originX + t.width - pillW - 2.dp.toPx()).coerceAtLeast(minLeft)
+                    val minTop = t.originY + 2.dp.toPx()
+                    val maxTop = (t.originY + t.height - pillH - 2.dp.toPx()).coerceAtLeast(minTop)
+                    val baseLeft = (labelCenter.x - pillW / 2f).coerceIn(minLeft, maxLeft)
+                    val baseTop = (labelCenter.y - pillH / 2f).coerceIn(minTop, maxTop)
+                    val stepY = pillH + 4.dp.toPx()
+                    val stepX = 22.dp.toPx()
+                    val offsets = listOf(
+                        0f to 0f,
+                        0f to stepY, 0f to -stepY,
+                        stepX to 0f, -stepX to 0f,
+                        0f to stepY * 2, 0f to -stepY * 2,
+                        stepX to stepY, -stepX to stepY,
+                        stepX to -stepY, -stepX to -stepY,
+                    )
+                    var chosen: Pair<Float, Float>? = null
+                    for ((dx, dy) in offsets) {
+                        val l = (baseLeft + dx).coerceIn(minLeft, maxLeft)
+                        val top = (baseTop + dy).coerceIn(minTop, maxTop)
+                        if (!collides(l, top, pillW, pillH)) {
+                            chosen = l to top
+                            break
+                        }
+                    }
+                    if (chosen == null && compact) return@forEach
+                    val pillLeft = chosen?.first ?: baseLeft
+                    val pillTop = chosen?.second ?: baseTop
+                    placedLabels += Rect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH)
                     drawRoundRect(
-                        color = scheme.surfaceContainer.copy(alpha = 0.90f),
+                        color = scheme.surfaceContainer.copy(alpha = 0.92f),
                         topLeft = Offset(pillLeft, pillTop),
                         size = Size(pillW, pillH),
                         cornerRadius = CornerRadius(6.dp.toPx()),
@@ -493,9 +616,9 @@ fun DreamineMapCanvas(
                             style = Stroke(1.4.dp.toPx()),
                         )
                     }
-                    drawText(nameLayout, topLeft = Offset(labelCenter.x - nameLayout.size.width / 2f, pillTop + 4.dp.toPx()))
+                    drawText(nameLayout, topLeft = Offset(pillLeft + (pillW - nameLayout.size.width) / 2f, pillTop + 4.dp.toPx()))
                     if (areaLayout != null) {
-                        drawText(areaLayout, topLeft = Offset(labelCenter.x - areaLayout.size.width / 2f, pillTop + 4.dp.toPx() + nameLayout.size.height))
+                        drawText(areaLayout, topLeft = Offset(pillLeft + (pillW - areaLayout.size.width) / 2f, pillTop + 4.dp.toPx() + nameLayout.size.height))
                     }
                 }
             }
@@ -533,7 +656,7 @@ fun DreamineMapCanvas(
             }
 
             // Dock (HA raster maps already include the dock icon)
-            if (mapImage == null) {
+            if (!usingRaster) {
                 val dock = t.toPx(map.dockPosition)
                 val dockSize = Size(if (compact) 12.dp.toPx() else 18.dp.toPx(), if (compact) 18.dp.toPx() else 28.dp.toPx())
                 drawRoundRect(
@@ -554,37 +677,18 @@ fun DreamineMapCanvas(
                 }
             }
 
-            // Robot
+            // Robot — a bespoke top-down bot with a clear direction nose and lidar turret.
             val robot = t.toPx(MapPoint(robotX, robotY))
-            val robotR = if (compact) 8.dp.toPx() else 13.dp.toPx()
-            if (findRobotActive) {
-                drawCircle(scheme.primary.copy(alpha = 0.16f), radius = robotR * 3.2f, center = robot)
-                drawCircle(scheme.primary.copy(alpha = 0.24f), radius = robotR * 2.1f, center = robot, style = Stroke(1.5.dp.toPx()))
-                if (!reduceMotion) {
-                    drawCircle(
-                        color = scheme.primary.copy(alpha = (1f - pulse) * 0.45f),
-                        radius = robotR * (2.3f + pulse * 3.2f),
-                        center = robot,
-                        style = Stroke(2.dp.toPx()),
-                    )
-                }
-            }
-            val heading = Math.toRadians(robotHeading.toDouble())
-            if (mapImage != null) {
-                // Keep HA's crisp raster robot icon visible: draw only a slim heading halo.
-                val halo = 15.dp.toPx()
-                drawCircle(scheme.primary.copy(alpha = 0.90f), radius = halo, center = robot, style = Stroke(2.dp.toPx()))
-                val edge = Offset(robot.x + (cos(heading) * halo).toFloat(), robot.y + (sin(heading) * halo).toFloat())
-                drawLine(scheme.primary, robot, edge, strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(scheme.primary, radius = 2.2.dp.toPx(), center = edge)
-            } else {
-                drawCircle(scheme.surfaceContainerLowest.copy(alpha = 0.95f), radius = robotR + 3.dp.toPx(), center = robot)
-                drawCircle(scheme.primary, radius = robotR, center = robot)
-                drawCircle(scheme.onPrimary.copy(alpha = 0.75f), radius = robotR * 0.36f, center = robot)
-                val edge = Offset(robot.x + (cos(heading) * robotR * 1.35f).toFloat(), robot.y + (sin(heading) * robotR * 1.35f).toFloat())
-                drawLine(scheme.primary, robot, edge, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(scheme.primary, radius = 2.2.dp.toPx(), center = edge)
-            }
+            val robotR = if (compact) 9.dp.toPx() else 14.dp.toPx()
+            drawRobotMarker(
+                robot = robot,
+                headingDeg = robotHeading,
+                radius = robotR,
+                scheme = scheme,
+                findRobotActive = findRobotActive,
+                pulse = pulse,
+                reduceMotion = reduceMotion,
+            )
 
             // Edit preview
             val ds = dragStart
@@ -641,6 +745,76 @@ fun DreamineMapCanvas(
                 Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Reset map view")
             }
         }
+    }
+}
+
+private fun DrawScope.drawRobotMarker(
+    robot: Offset,
+    headingDeg: Float,
+    radius: Float,
+    scheme: ColorScheme,
+    findRobotActive: Boolean,
+    pulse: Float,
+    reduceMotion: Boolean,
+) {
+    if (findRobotActive) {
+        drawCircle(scheme.primary.copy(alpha = 0.14f), radius = radius * 3.3f, center = robot)
+        drawCircle(scheme.primary.copy(alpha = 0.25f), radius = radius * 2.2f, center = robot, style = Stroke(1.5.dp.toPx()))
+        if (!reduceMotion) {
+            drawCircle(
+                color = scheme.primary.copy(alpha = (1f - pulse) * 0.45f),
+                radius = radius * (2.4f + pulse * 3.2f),
+                center = robot,
+                style = Stroke(2.dp.toPx()),
+            )
+        }
+    }
+    val body = scheme.primary
+    val halo = scheme.surfaceContainerLowest
+    val highlight = scheme.onPrimary
+    rotate(degrees = headingDeg, pivot = robot) {
+        // Soft forward sensor beam.
+        val beam = Path().apply {
+            moveTo(robot.x + radius * 0.45f, robot.y)
+            lineTo(robot.x + radius * 2.35f, robot.y - radius * 0.92f)
+            lineTo(robot.x + radius * 2.35f, robot.y + radius * 0.92f)
+            close()
+        }
+        drawPath(beam, body.copy(alpha = 0.13f))
+        // Nose halo underlay, then chassis + wedge nose.
+        val noseHalo = Path().apply {
+            moveTo(robot.x + radius * 0.1f, robot.y - radius * 0.64f)
+            lineTo(robot.x + radius * 1.58f, robot.y)
+            lineTo(robot.x + radius * 0.1f, robot.y + radius * 0.64f)
+            close()
+        }
+        drawCircle(halo, radius = radius + 2.6.dp.toPx(), center = robot)
+        drawPath(noseHalo, halo)
+        drawCircle(body, radius = radius, center = robot)
+        val nose = Path().apply {
+            moveTo(robot.x + radius * 0.15f, robot.y - radius * 0.58f)
+            lineTo(robot.x + radius * 1.42f, robot.y)
+            lineTo(robot.x + radius * 0.15f, robot.y + radius * 0.58f)
+            close()
+        }
+        drawPath(nose, body)
+        // Glossy top-left highlight.
+        drawArc(
+            color = highlight.copy(alpha = 0.32f),
+            startAngle = -155f,
+            sweepAngle = 74f,
+            useCenter = false,
+            topLeft = Offset(robot.x - radius * 0.72f, robot.y - radius * 0.72f),
+            size = Size(radius * 1.44f, radius * 1.44f),
+            style = Stroke(width = radius * 0.16f, cap = StrokeCap.Round),
+        )
+        // Front bumper sensors.
+        drawCircle(halo.copy(alpha = 0.9f), radius = radius * 0.13f, center = Offset(robot.x + radius * 0.62f, robot.y - radius * 0.32f))
+        drawCircle(halo.copy(alpha = 0.9f), radius = radius * 0.13f, center = Offset(robot.x + radius * 0.62f, robot.y + radius * 0.32f))
+        // LiDAR turret.
+        drawCircle(halo, radius = radius * 0.44f, center = robot)
+        drawCircle(body, radius = radius * 0.23f, center = robot)
+        drawCircle(highlight.copy(alpha = 0.9f), radius = radius * 0.08f, center = Offset(robot.x - radius * 0.07f, robot.y - radius * 0.09f))
     }
 }
 

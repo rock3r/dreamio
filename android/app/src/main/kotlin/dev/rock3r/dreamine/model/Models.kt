@@ -36,8 +36,9 @@ data class Room(
     val areaSqM: Float,
     val floorMaterial: String = "Wood",
     val cleanOrder: Int = 0,
+    /** Optional visual centre derived from the real room floor cells instead of its bounding box. */
+    val labelPosition: MapPoint? = null,
 )
-
 @Immutable
 data class NoGoZone(val id: Int, val rect: MapRect, val label: String = "No-go zone")
 
@@ -57,6 +58,51 @@ enum class FurnitureKind(val label: String) {
 @Immutable
 data class FurnitureItem(val id: Int, val point: MapPoint, val kind: FurnitureKind, val label: String)
 
+/** A horizontal run of grid cells (x from [x], length [count]) at row [y], rows counted from the map bottom. */
+@Immutable
+data class MapRun(val x: Int, val y: Int, val count: Int)
+
+/**
+ * Raw robot map geometry in the robot's 50 mm grid, normalised for on-device rendering.
+ * Pixel runs are kept in grid coordinates so the UI can draw our own vector floor plan instead
+ * of relying on a Home Assistant rendered camera bitmap.
+ */
+@Immutable
+data class MapGeometry(
+    val gridWidth: Int,
+    val gridHeight: Int,
+    val gridOriginX: Float,
+    val gridOriginY: Float,
+    val gridSizeMm: Float,
+    val floorRuns: Map<Int, List<MapRun>>,
+    val wallRuns: List<MapRun> = emptyList(),
+    val carpetRuns: List<MapRun> = emptyList(),
+    val walls: List<WallSegment> = emptyList(),
+    val roomCentroids: Map<Int, MapPoint> = emptyMap(),
+) {
+    /** Converts robot-local millimetres to normalised map coordinates (0,0 top-left, 1,1 bottom-right). */
+    fun worldToNormalized(xMm: Float, yMm: Float): MapPoint {
+        val spanX = (gridWidth * gridSizeMm).coerceAtLeast(1f)
+        val spanY = (gridHeight * gridSizeMm).coerceAtLeast(1f)
+        return MapPoint(
+            ((xMm - gridOriginX) / spanX).coerceIn(0f, 1f),
+            (1f - (yMm - gridOriginY) / spanY).coerceIn(0f, 1f),
+        )
+    }
+
+    /** Exact segment hit test against the floor-cell grid. Returns null outside rooms. */
+    fun segmentAt(xNorm: Float, yNorm: Float): Int? {
+        val col = (xNorm * gridWidth).toInt().coerceIn(0, gridWidth - 1)
+        val row = ((1f - yNorm) * gridHeight).toInt().coerceIn(0, gridHeight - 1)
+        floorRuns.forEach { (id, runs) ->
+            for (run in runs) {
+                if (run.y == row && col >= run.x && col < run.x + run.count) return id
+            }
+        }
+        return null
+    }
+}
+
 @Immutable
 data class SavedMap(
     val id: Int,
@@ -73,6 +119,7 @@ data class SavedMap(
     val path: List<MapPoint> = emptyList(),
     val dockPosition: MapPoint = MapPoint(0.5f, 0.9f),
     val updatedLabel: String = "Today",
+    val geometry: MapGeometry? = null,
 )
 
 enum class CleanType(val label: String, val description: String) {
@@ -284,6 +331,8 @@ data class DreamineUiState(
     val currentMapId: Int = 1,
     val selectedRoomIds: Set<Int> = emptySet(),
     val cleanType: CleanType = CleanType.VacuumThenMop,
+    /** False when Home Assistant exposes the robot's cleaning mode as a read-only attribute. */
+    val cleanTypeEditable: Boolean = true,
     val cleanScope: CleanScope = CleanScope.WholeHome,
     val suction: SuctionLevel = SuctionLevel.Strong,
     val waterLevel: WaterLevel = WaterLevel.Medium,

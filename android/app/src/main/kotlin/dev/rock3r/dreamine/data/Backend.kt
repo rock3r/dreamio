@@ -28,6 +28,7 @@ data class BackendSnapshot(
     val consumables: List<Consumable>? = null,
     val dock: DockSettings? = null,
     val cleanType: CleanType? = null,
+    val cleanTypeEditable: Boolean? = null,
     val suction: SuctionLevel? = null,
     val mopHumidity: MopHumidity? = null,
     val passes: Int? = null,

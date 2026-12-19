@@ -249,10 +249,18 @@ private fun ConnectionStatusBanner(state: DreamineUiState, onRetry: () -> Unit, 
     }
 }
 
+private val HeroDeep = Color(0xFF042F33)
+private val HeroMid = Color(0xFF0B4D4B)
+private val HeroMint = Color(0xFF9BF4E6)
+private val HeroText = Color(0xFFF4FFFD)
+private val HeroMuted = Color(0xFFC2E4DF)
+private val HeroCoral = Color(0xFFFFC8BC)
+private val HeroErrorDeep = Color(0xFF4B1B1B)
+private val HeroErrorMid = Color(0xFF7A2A24)
+
 @Composable
 private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: () -> Unit, onDock: () -> Unit, onStopStation: () -> Unit) {
     val robot = state.robot
-    val scheme = MaterialTheme.colorScheme
     val motion = DreamineTheme.motion
     val isBusy = robot.activity == RobotActivity.Cleaning || robot.activity == RobotActivity.Paused
     val isError = robot.activity == RobotActivity.Error
@@ -264,121 +272,151 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
         else -> robot.activity.label
     }
     val heroTitle = if (dockCycle) robot.stationBusyLabel?.substringBefore(" · ") ?: "Dock cycle active" else robot.name
-    DreamineCard(
-        containerColor = scheme.primaryContainer,
-        contentPadding = PaddingValues(20.dp),
+    val statusLine = when {
+        isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
+        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before cleaning · ${robot.batteryPercent}% battery"
+        else -> (robot.faultMessage ?: "Dock idle · ready") + " · ${robot.batteryPercent}% battery"
+    }
+    val largeText = LocalDensity.current.fontScale >= 1.4f
+    val heroBrush = if (isError) Brush.linearGradient(listOf(HeroErrorDeep, HeroErrorMid)) else Brush.linearGradient(listOf(HeroDeep, HeroMid))
+    val shape = MaterialTheme.shapes.extraLarge
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(heroBrush)
+            .padding(20.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                AnimatedContent(
-                    targetState = headline,
-                    transitionSpec = { motion.contentSwap() },
-                    label = "heroHeadline",
-                ) { pillText ->
-                    StatusPill(
-                        text = pillText,
-                        containerColor = if (isError) scheme.errorContainer else scheme.surface.copy(alpha = 0.62f),
-                        contentColor = if (isError) scheme.onErrorContainer else scheme.onPrimaryContainer,
-                        leadingDot = true,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                AnimatedContent(
-                    targetState = heroTitle,
-                    transitionSpec = { motion.contentSwap() },
-                    label = "heroTitle",
-                ) { title ->
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = headline,
+                        transitionSpec = { motion.contentSwap() },
+                        label = "heroHeadline",
+                    ) { pillText ->
+                        StatusPill(
+                            text = pillText,
+                            containerColor = if (isError) HeroCoral else Color.White.copy(alpha = 0.14f),
+                            contentColor = if (isError) Color(0xFF55120C) else HeroText,
+                            leadingDot = true,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    AnimatedContent(
+                        targetState = heroTitle,
+                        transitionSpec = { motion.contentSwap() },
+                        label = "heroTitle",
+                    ) { title ->
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HeroText,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onPrimaryContainer,
+                        statusLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = HeroMuted,
                     )
                 }
-                Text(
-                    when {
-                        isBusy -> "${robot.currentRoom} · ${(robot.progress * 100).toInt()}% complete"
-                        dockCycle -> (robot.stationBusyLabel?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }?.plus(" · ") ?: "") + "stop before cleaning · ${robot.batteryPercent}% battery"
-                        else -> (robot.faultMessage ?: "Dock idle · ready") + " · ${robot.batteryPercent}% battery"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
-                )
+                if (!largeText) {
+                    RobotHeroArt(
+                        activity = robot.activity,
+                        battery = robot.batteryPercent,
+                        modifier = Modifier.size(104.dp),
+                        showBatteryText = true,
+                    )
+                }
             }
-            RobotHeroArt(robot.activity, robot.batteryPercent, Modifier.size(108.dp), showBatteryText = LocalDensity.current.fontScale < 1.4f)
-        }
-        if (isBusy) {
-            Spacer(Modifier.height(14.dp))
-            LinearValueBar(
-                value = robot.progress,
-                color = scheme.primary,
-                trackColor = scheme.surface.copy(alpha = 0.55f),
-                contentDescription = "Cleaning progress ${(robot.progress * 100).toInt()}%",
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("%.0f m² cleaned".format(robot.areaCleanedSqM), style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
-                Text("${robot.elapsedMinutes} min · ${robot.batteryPercent}% battery", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
-            }
-        } else {
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(
-                    if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = if (isError) scheme.error else scheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    if (isError) robot.faultMessage ?: "Open Home Assistant for the fault details" else robot.lastCleanLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-                )
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (isBusy) {
-                Button(
-                    onClick = onPause,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
-                ) {
-                    Icon(if (robot.activity == RobotActivity.Paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (robot.activity == RobotActivity.Paused) "Resume" else "Pause")
-                }
-                FilledTonalButton(onClick = onDock, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)) {
-                    Icon(Icons.Rounded.Home, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Dock")
-                }
-            } else if (dockCycle) {
-                Button(
-                    onClick = onStopStation,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer),
-                ) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Stop dock cycle")
+                Spacer(Modifier.height(16.dp))
+                LinearValueBar(
+                    value = robot.progress,
+                    color = HeroMint,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    contentDescription = "Cleaning progress ${(robot.progress * 100).toInt()}%",
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("%.0f m² cleaned".format(robot.areaCleanedSqM), style = MaterialTheme.typography.labelMedium, color = HeroText.copy(alpha = 0.9f))
+                    Text("${robot.elapsedMinutes} min · ${robot.batteryPercent}% battery", style = MaterialTheme.typography.labelMedium, color = HeroText.copy(alpha = 0.9f))
                 }
             } else {
-                Button(
-                    onClick = onStart,
-                    enabled = robot.activity != RobotActivity.Returning,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (robot.activity == RobotActivity.Returning) "Returning…" else state.cleanActionLabel)
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = if (isError) HeroCoral else HeroMint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        if (isError) robot.faultMessage ?: "Open Home Assistant for the fault details" else robot.lastCleanLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HeroText.copy(alpha = 0.9f),
+                    )
                 }
-                if (!isOnDock && robot.activity != RobotActivity.Returning) {
-                    FilledTonalButton(onClick = onDock, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)) {
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isBusy) {
+                    Button(
+                        onClick = onPause,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = HeroMint, contentColor = HeroDeep),
+                    ) {
+                        Icon(if (robot.activity == RobotActivity.Paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (robot.activity == RobotActivity.Paused) "Resume" else "Pause")
+                    }
+                    FilledTonalButton(
+                        onClick = onDock,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = HeroText),
+                    ) {
                         Icon(Icons.Rounded.Home, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Dock now")
+                        Text("Dock")
+                    }
+                } else if (dockCycle) {
+                    Button(
+                        onClick = onStopStation,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = HeroCoral, contentColor = Color(0xFF55120C)),
+                    ) {
+                        Icon(Icons.Rounded.StopCircle, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop dock cycle")
+                    }
+                } else {
+                    Button(
+                        onClick = onStart,
+                        enabled = robot.activity != RobotActivity.Returning,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HeroMint,
+                            contentColor = HeroDeep,
+                            disabledContainerColor = HeroMint.copy(alpha = 0.36f),
+                            disabledContentColor = HeroDeep.copy(alpha = 0.62f),
+                        ),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (robot.activity == RobotActivity.Returning) "Returning…" else state.cleanActionLabel)
+                    }
+                    if (!isOnDock && robot.activity != RobotActivity.Returning) {
+                        FilledTonalButton(
+                            onClick = onDock,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = HeroText),
+                        ) {
+                            Icon(Icons.Rounded.Home, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Dock now")
+                        }
                     }
                 }
             }
@@ -388,53 +426,178 @@ private fun RobotHeroCard(state: DreamineUiState, onStart: () -> Unit, onPause: 
 
 @Composable
 private fun RobotHeroArt(activity: RobotActivity, battery: Int, modifier: Modifier = Modifier, showBatteryText: Boolean = true) {
-    val scheme = MaterialTheme.colorScheme
+    val isError = activity == RobotActivity.Error
+    val isActive = activity == RobotActivity.Cleaning || activity == RobotActivity.Paused || activity == RobotActivity.Returning
     Box(modifier.semantics { contentDescription = "Battery $battery percent" }) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(scheme.surface.copy(alpha = 0.65f), radius = size.minDimension * 0.46f, center = c)
-            drawCircle(scheme.primary.copy(alpha = 0.12f), radius = size.minDimension * 0.38f, center = c)
-            drawCircle(scheme.primary, radius = size.minDimension * 0.27f, center = c)
-            drawCircle(scheme.onPrimary.copy(alpha = 0.78f), radius = size.minDimension * 0.10f, center = c)
-            drawLine(scheme.onPrimary, c, Offset(c.x + size.width * 0.25f, c.y - size.height * 0.06f), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-            // scanner arc
-            drawArc(
-                color = scheme.primary.copy(alpha = 0.55f),
-                startAngle = -68f,
-                sweepAngle = 136f,
-                useCenter = false,
-                topLeft = Offset(size.width * 0.10f, size.height * 0.14f),
-                size = Size(size.width * 0.80f, size.height * 0.72f),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+            val s = size.minDimension
+            val eyeColor = if (isError) HeroCoral else HeroMint
+            // Soft radar halo behind the robot.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(HeroMint.copy(alpha = 0.24f), HeroMint.copy(alpha = 0.05f), Color.Transparent),
+                    center = Offset(c.x, c.y - s * 0.04f),
+                    radius = s * 0.54f,
+                ),
+                radius = s * 0.54f,
+                center = Offset(c.x, c.y - s * 0.04f),
             )
-        }
-        ProgressRing(
-            progress = battery / 100f,
-            modifier = Modifier.align(Alignment.BottomEnd).size(48.dp),
-            ringColor = scheme.primary,
-            trackColor = scheme.surface.copy(alpha = 0.65f),
-            strokeWidth = 5.dp,
-            contentDescription = "Battery $battery percent",
-        ) {
-            if (showBatteryText) {
-                Text("$battery%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer, maxLines = 1)
+            drawArc(
+                color = HeroMint.copy(alpha = 0.34f),
+                startAngle = -70f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(c.x - s * 0.43f, c.y - s * 0.45f),
+                size = Size(s * 0.86f, s * 0.86f),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = HeroMint.copy(alpha = 0.16f),
+                startAngle = -58f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(c.x - s * 0.50f, c.y - s * 0.50f),
+                size = Size(s * 1.0f, s * 1.0f),
+                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+            )
+
+            // Dock pad and shadow.
+            val baseY = c.y + s * 0.34f
+            drawOval(
+                color = Color.Black.copy(alpha = 0.24f),
+                topLeft = Offset(c.x - s * 0.27f, baseY - s * 0.055f),
+                size = Size(s * 0.54f, s * 0.14f),
+            )
+            drawRoundRect(
+                color = HeroMint.copy(alpha = 0.30f),
+                topLeft = Offset(c.x - s * 0.22f, baseY - s * 0.04f),
+                size = Size(s * 0.44f, s * 0.085f),
+                cornerRadius = CornerRadius(s * 0.045f),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+
+            // Robot chassis.
+            val bodyW = s * 0.54f
+            val bodyH = s * 0.45f
+            val bodyLeft = c.x - bodyW / 2f
+            val bodyTop = c.y - s * 0.23f
+            drawOval(
+                color = Color.Black.copy(alpha = 0.20f),
+                topLeft = Offset(c.x - bodyW * 0.43f, bodyTop + bodyH * 0.90f),
+                size = Size(bodyW * 0.86f, s * 0.11f),
+            )
+            // Side mop pads / wheels peeking out.
+            drawRoundRect(
+                color = Color(0xFF083C3E),
+                topLeft = Offset(bodyLeft - s * 0.035f, bodyTop + bodyH * 0.58f),
+                size = Size(s * 0.09f, bodyH * 0.28f),
+                cornerRadius = CornerRadius(s * 0.035f),
+            )
+            drawRoundRect(
+                color = Color(0xFF083C3E),
+                topLeft = Offset(bodyLeft + bodyW - s * 0.055f, bodyTop + bodyH * 0.58f),
+                size = Size(s * 0.09f, bodyH * 0.28f),
+                cornerRadius = CornerRadius(s * 0.035f),
+            )
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFE9FFFB), HeroMint, Color(0xFF72D7CB)),
+                    startY = bodyTop,
+                    endY = bodyTop + bodyH,
+                ),
+                topLeft = Offset(bodyLeft, bodyTop),
+                size = Size(bodyW, bodyH),
+                cornerRadius = CornerRadius(s * 0.19f),
+            )
+            drawRoundRect(
+                color = HeroDeep.copy(alpha = 0.38f),
+                topLeft = Offset(bodyLeft, bodyTop),
+                size = Size(bodyW, bodyH),
+                cornerRadius = CornerRadius(s * 0.19f),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+            // Top LiDAR puck.
+            val puckW = s * 0.27f
+            val puckH = s * 0.115f
+            drawRoundRect(
+                color = HeroDeep,
+                topLeft = Offset(c.x - puckW / 2f, bodyTop - s * 0.052f),
+                size = Size(puckW, puckH),
+                cornerRadius = CornerRadius(s * 0.052f),
+            )
+            drawRoundRect(
+                color = HeroMint.copy(alpha = 0.58f),
+                topLeft = Offset(c.x - puckW * 0.32f, bodyTop - s * 0.040f),
+                size = Size(puckW * 0.64f, puckH * 0.23f),
+                cornerRadius = CornerRadius(s * 0.020f),
+            )
+            // Dark visor with expressive eyes.
+            val visorW = s * 0.34f
+            val visorH = s * 0.16f
+            val visorTop = bodyTop + s * 0.105f
+            drawRoundRect(
+                color = Color(0xFF062B2D),
+                topLeft = Offset(c.x - visorW / 2f, visorTop),
+                size = Size(visorW, visorH),
+                cornerRadius = CornerRadius(s * 0.065f),
+            )
+            val eyeY = visorTop + visorH * 0.50f
+            val eyeOffset = s * 0.07f
+            val eyeRadius = s * 0.026f
+            if (isActive) {
+                listOf(-eyeOffset, eyeOffset).forEach { dx ->
+                    drawArc(
+                        color = eyeColor,
+                        startAngle = 200f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(c.x + dx - eyeRadius, eyeY - eyeRadius),
+                        size = Size(eyeRadius * 2f, eyeRadius * 2f),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            } else {
+                drawCircle(eyeColor, radius = eyeRadius, center = Offset(c.x - eyeOffset, eyeY))
+                drawCircle(eyeColor, radius = eyeRadius, center = Offset(c.x + eyeOffset, eyeY))
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = eyeRadius * 0.34f, center = Offset(c.x - eyeOffset - eyeRadius * 0.3f, eyeY - eyeRadius * 0.3f))
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = eyeRadius * 0.34f, center = Offset(c.x + eyeOffset - eyeRadius * 0.3f, eyeY - eyeRadius * 0.3f))
+            }
+            // Front bumper detail and status light.
+            drawRoundRect(
+                color = HeroDeep.copy(alpha = 0.45f),
+                topLeft = Offset(c.x - s * 0.075f, bodyTop + bodyH - s * 0.060f),
+                size = Size(s * 0.15f, s * 0.026f),
+                cornerRadius = CornerRadius(s * 0.018f),
+            )
+            drawCircle(eyeColor, radius = s * 0.018f, center = Offset(bodyLeft + bodyW - s * 0.055f, bodyTop + s * 0.050f))
+            // Active cleaning sparkle.
+            if (isActive) {
+                drawArc(
+                    color = HeroMint.copy(alpha = 0.7f),
+                    startAngle = -25f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(c.x + s * 0.20f, c.y - s * 0.34f),
+                    size = Size(s * 0.23f, s * 0.23f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                )
             }
         }
         Surface(
-            color = scheme.surface.copy(alpha = 0.88f),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.align(Alignment.TopStart).size(34.dp),
+            color = Color(0xCC05292C),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = when (activity) {
-                        RobotActivity.Cleaning, RobotActivity.Paused, RobotActivity.Returning -> Icons.Rounded.CleaningServices
-                        else -> Icons.Rounded.BatteryFull
-                    },
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(19.dp),
-                )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(Icons.Rounded.BatteryFull, contentDescription = null, tint = HeroMint, modifier = Modifier.size(14.dp))
+                if (showBatteryText) {
+                    Text("$battery%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = HeroText, maxLines = 1)
+                }
             }
         }
     }

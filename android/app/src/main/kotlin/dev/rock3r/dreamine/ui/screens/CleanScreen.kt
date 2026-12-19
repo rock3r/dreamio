@@ -137,7 +137,7 @@ fun CleanScreen(
                     title = "Clean",
                     subtitle = "Choose what, where and how the robot cleans",
                 )
-                CleanTypeCard(state.cleanType, onSetType)
+                CleanTypeCard(state.cleanType, state.cleanTypeEditable, onSetType)
                 ScopeCard(state, onSetScope, onToggleRoom, onOpenMap)
             }
         }
@@ -190,10 +190,13 @@ fun CleanScreen(
 }
 
 @Composable
-private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
+private fun CleanTypeCard(selected: CleanType, editable: Boolean, onSelect: (CleanType) -> Unit) {
     val motion = DreamineTheme.motion
     DreamineCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-        SectionHeader(title = "Cleaning type", subtitle = "Pick the action for this run")
+        SectionHeader(
+            title = "Cleaning type",
+            subtitle = if (editable) "Pick the action for this run" else "Read-only here · set the cleaning mode on the robot",
+        )
         val stacked = LocalDensity.current.fontScale >= 1.3f
         val rows = if (stacked) CleanType.entries.map { listOf(it) } else CleanType.entries.chunked(2)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.selectableGroup()) {
@@ -219,6 +222,7 @@ private fun CleanTypeCard(selected: CleanType, onSelect: (CleanType) -> Unit) {
                         )
                         Surface(
                             onClick = { onSelect(type) },
+                            enabled = editable,
                             shape = RoundedCornerShape(20.dp),
                             color = cardColor,
                             border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),

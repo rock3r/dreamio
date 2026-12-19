@@ -156,6 +156,7 @@ class DreamineViewModel(
                 cleanSpot = null,
                 mapEditTool = MapEditTool.None,
                 canUndoMapEdit = false,
+                cleanTypeEditable = true,
                 findRobotActive = false,
                 deviceInfo = it.deviceInfo.copy(connectionLabel = "Demo data · local broker not active yet"),
             )
@@ -217,6 +218,7 @@ class DreamineViewModel(
                 consumables = snapshot.consumables?.takeIf { it.isNotEmpty() } ?: state.consumables,
                 dock = snapshot.dock ?: state.dock,
                 cleanType = snapshot.cleanType ?: state.cleanType,
+                cleanTypeEditable = snapshot.cleanTypeEditable ?: state.cleanTypeEditable,
                 suction = snapshot.suction ?: state.suction,
                 mopHumidity = snapshot.mopHumidity ?: state.mopHumidity,
                 passes = snapshot.passes ?: state.passes,
@@ -441,8 +443,13 @@ class DreamineViewModel(
     // ---- clean setup -------------------------------------------------------
 
     fun setCleanType(type: CleanType) {
+        val current = _uiState.value
+        if (!current.demoMode && !current.cleanTypeEditable) {
+            message("Cleaning type is read-only in Home Assistant · change it on the robot")
+            return
+        }
         update { it.copy(cleanType = type) }
-        if (!_uiState.value.demoMode) sendCommand(BackendCommand.SetCleanType(type))
+        if (!current.demoMode) sendCommand(BackendCommand.SetCleanType(type))
     }
 
     fun setCleanScope(scope: CleanScope) = update { it.copy(cleanScope = scope) }
