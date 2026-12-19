@@ -46,7 +46,14 @@ data class NoGoZone(val id: Int, val rect: MapRect, val label: String = "No-go z
 data class WallSegment(val id: Int, val start: MapPoint, val end: MapPoint)
 
 @Immutable
-data class CarpetZone(val id: Int, val rect: MapRect, val label: String = "Carpet")
+data class CarpetZone(
+    val id: Int,
+    val rect: MapRect,
+    val label: String = "Carpet",
+    /** Existing Home Assistant carpet id, preserved when writing the carpet list back. */
+    val haId: Int? = null,
+    val carpetType: Int = 7,
+)
 
 @Immutable
 data class NoMopZone(val id: Int, val rect: MapRect, val label: String = "No-mop zone")
@@ -56,7 +63,24 @@ enum class FurnitureKind(val label: String) {
 }
 
 @Immutable
-data class FurnitureItem(val id: Int, val point: MapPoint, val kind: FurnitureKind, val label: String)
+data class FurnitureItem(
+    val id: Int,
+    val point: MapPoint,
+    val kind: FurnitureKind,
+    val label: String,
+    // Raw Home Assistant / robot furniture metadata, used to write complete edits back.
+    val rawFurnitureId: Int? = null,
+    val rawTypeCode: Int? = null,
+    val widthMm: Int = 0,
+    val heightMm: Int = 0,
+    val angleDeg: Float = 0f,
+    val scale: Float = 1f,
+    val roomId: Int = 0,
+    val editType: Int = 0,
+    val modified: Int = 0,
+    val rawXMm: Int? = null,
+    val rawYMm: Int? = null,
+)
 
 /** A horizontal run of grid cells (x from [x], length [count]) at row [y], rows counted from the map bottom. */
 @Immutable

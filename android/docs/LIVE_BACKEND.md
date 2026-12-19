@@ -27,11 +27,13 @@ LAN cleartext HTTP is permitted (`usesCleartextTraffic`) for local testing; HTTP
   - Dock automation switches, wash temperature, drying time, station mode and frequencies.
   - Consumable resets and station wash/empty/dry/self-clean actions.
 - Consumables, cleaning history, firmware metadata and capability states when reported by the Home Assistant integration.
+- Map editing writes back through `dreame_vacuum` services: no-go zones, no-mop zones and virtual walls via `vacuum_set_restricted_zone`; carpets via `vacuum_set_carpet_area`; furniture via `vacuum_set_furniture`; room names via `vacuum_rename_segment`; room order via `vacuum_set_cleaning_sequence`; map names via `vacuum_rename_map`; map deletion via `vacuum_delete_map`.
+- Map edits are queued, applied optimistically while the HA service call is in flight, and reconciled from the next Home Assistant map snapshot. Failed writes surface an error and reload the HA map instead of silently keeping local-only changes.
 
 ## Local vector map
 
 - When the `dreame_vacuum` integration exposes `/api/camera_map_data_proxy/<map camera>`, Dreamine fetches that raw map payload (grid runs, walls, rooms, robot/charger pose) and draws the floor plan itself in Compose. The camera PNG is only fetched as a fallback for integrations without raw map data.
-- The vector map uses the app's own palette, label pills, selection overlays and robot marker, so it follows theme/dynamic colour and stays crisp while zooming. Room hit testing uses the real floor cells instead of bounding boxes when geometry is present.
+- The vector map uses a calm muted room palette, faint carpet washes, room-coloured labels with a white outline, selection accents and a bespoke robot marker, so it follows the theme and stays crisp while zooming. Room hit testing uses the real floor cells instead of bounding boxes when geometry is present.
 - Raw map geometry contains personal floor-plan data; it is only fetched from the user's local Home Assistant and never logged or committed.
 
 ## Read-only / unavailable entities
@@ -41,7 +43,8 @@ LAN cleartext HTTP is permitted (`usesCleartextTraffic`) for local testing; HTTP
 
 ## Known differences in live mode
 
-- Zone/Spot clean and local map markups need the future local-broker implementation; live edits stay on-device.
+- Zone/Spot clean still needs the future local-broker coordinate flow.
+- Map backups and restore remain local snapshots; edits made after a restore are written back to Home Assistant like any other map edit.
 - Schedule add/edit/delete is local until a local broker is connected.
 - Wi-Fi scanning/signal map and Matter pairing are not exposed by Home Assistant REST; the app shows an explicit unavailable state instead of demo values.
 - OTA checking is informational only; installing updates is not triggered.

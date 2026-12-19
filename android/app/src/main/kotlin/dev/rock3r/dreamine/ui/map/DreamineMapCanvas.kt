@@ -97,9 +97,17 @@ private val LightFloorPalette = listOf(
     Color(0xFFDCE8E6), Color(0xFFE8E3F2), Color(0xFFF0E6D6), Color(0xFFD9E6F2),
     Color(0xFFE7EDE0), Color(0xFFF1E1DE), Color(0xFFE2ECEB), Color(0xFFEAE6EF), Color(0xFFE6E9DD),
 )
+private val LightFloorInkPalette = listOf(
+    Color(0xFF284F4B), Color(0xFF46385F), Color(0xFF594526), Color(0xFF204661),
+    Color(0xFF3B5124), Color(0xFF65322A), Color(0xFF294D4C), Color(0xFF473A56), Color(0xFF444E30),
+)
 private val DarkFloorPalette = listOf(
     Color(0xFF243B3C), Color(0xFF353044), Color(0xFF3F3728), Color(0xFF26374A),
     Color(0xFF2E3B2A), Color(0xFF43302E), Color(0xFF283F3E), Color(0xFF383243), Color(0xFF343A2C),
+)
+private val DarkFloorInkPalette = listOf(
+    Color(0xFFA4E3DD), Color(0xFFCFC2F2), Color(0xFFE4CE9F), Color(0xFFA8D0F2),
+    Color(0xFFC0DBA3), Color(0xFFEBC0B4), Color(0xFFA4DBD9), Color(0xFFD2C0E2), Color(0xFFD0D8AD),
 )
 
 private data class GeometryPaths(val floors: Map<Int, Path>)
@@ -233,8 +241,11 @@ fun DreamineMapCanvas(
     val geometryPaths = remember(map.id, geometry) { geometry?.let { buildGeometryPaths(it) } }
     val usingRaster = mapImage != null && geometry == null
     val hasGeometry = geometry != null
-    val floorPalette = if (scheme.surface.luminance() < 0.5f) DarkFloorPalette else LightFloorPalette
-    val wallColor = if (scheme.surface.luminance() < 0.5f) Color(0xFFA8C1BD).copy(alpha = 0.82f) else Color(0xFF536865).copy(alpha = 0.82f)
+    val darkSurface = scheme.surface.luminance() < 0.5f
+    val floorPalette = if (darkSurface) DarkFloorPalette else LightFloorPalette
+    val inkPalette = if (darkSurface) DarkFloorInkPalette else LightFloorInkPalette
+    val wallColor = if (darkSurface) Color(0xFFA8C1BD).copy(alpha = 0.82f) else Color(0xFF536865).copy(alpha = 0.82f)
+    val labelOutline = Color.White.copy(alpha = 0.96f)
 
     Box(
         modifier = modifier
@@ -429,28 +440,31 @@ fun DreamineMapCanvas(
                 }
             }
 
-            // Carpets are shown only while drawing rugs so the vector plan stays calm.
-            if (!usingRaster && (!hasGeometry || editTool == MapEditTool.Carpet)) map.carpets.forEach { carpet ->
+            // Carpets are a very light wash; the dashed editing frame only appears while drawing rugs.
+            if (!usingRaster) map.carpets.forEach { carpet ->
                 val a = t.toPx(MapPoint(carpet.rect.left, carpet.rect.top))
                 val b = t.toPx(MapPoint(carpet.rect.right, carpet.rect.bottom))
                 val rectSize = Size(b.x - a.x, b.y - a.y)
+                val editingCarpet = editTool == MapEditTool.Carpet
                 drawRoundRect(
-                    color = scheme.tertiaryContainer.copy(alpha = 0.74f),
+                    color = scheme.tertiary.copy(alpha = if (editingCarpet) 0.18f else 0.09f),
                     topLeft = a,
                     size = rectSize,
                     cornerRadius = CornerRadius(8.dp.toPx()),
                 )
-                drawRoundRect(
-                    color = scheme.tertiary.copy(alpha = 0.8f),
-                    topLeft = a,
-                    size = rectSize,
-                    cornerRadius = CornerRadius(8.dp.toPx()),
-                    style = Stroke(width = 1.4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f))),
-                )
-                if (!compact && editTool == MapEditTool.Carpet) {
-                    val label = textMeasurer.measure(AnnotatedString(carpet.label), style = TextStyle(color = scheme.onTertiaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-                    if (label.size.width < rectSize.width - 6.dp.toPx()) {
-                        drawText(label, topLeft = Offset(a.x + 5.dp.toPx(), b.y - label.size.height - 4.dp.toPx()))
+                if (editingCarpet) {
+                    drawRoundRect(
+                        color = scheme.tertiary.copy(alpha = 0.7f),
+                        topLeft = a,
+                        size = rectSize,
+                        cornerRadius = CornerRadius(8.dp.toPx()),
+                        style = Stroke(width = 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f))),
+                    )
+                    if (!compact) {
+                        val label = textMeasurer.measure(AnnotatedString(carpet.label), style = TextStyle(color = scheme.onTertiaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                        if (label.size.width < rectSize.width - 6.dp.toPx()) {
+                            drawText(label, topLeft = Offset(a.x + 5.dp.toPx(), b.y - label.size.height - 4.dp.toPx()))
+                        }
                     }
                 }
             }
@@ -535,25 +549,31 @@ fun DreamineMapCanvas(
                     l < o.right + labelGap && l + w > o.left - labelGap && top < o.bottom + labelGap && top + h > o.top - labelGap
                 }
                 fun DrawScope.drawHaloedText(layout: TextLayoutResult, halo: TextLayoutResult, x: Float, y: Float) {
-                    val r = 1.15.dp.toPx()
+                    val r = 1.25.dp.toPx()
                     drawText(halo, topLeft = Offset(x - r, y))
                     drawText(halo, topLeft = Offset(x + r, y))
                     drawText(halo, topLeft = Offset(x, y - r))
                     drawText(halo, topLeft = Offset(x, y + r))
+                    drawText(halo, topLeft = Offset(x - r, y - r))
+                    drawText(halo, topLeft = Offset(x + r, y - r))
+                    drawText(halo, topLeft = Offset(x - r, y + r))
+                    drawText(halo, topLeft = Offset(x + r, y + r))
                     drawText(layout, topLeft = Offset(x, y))
                 }
-                val haloColor = scheme.surfaceContainerLowest.copy(alpha = 0.93f)
+                val haloColor = labelOutline
                 val orderedRooms = map.rooms.sortedWith(
                     compareByDescending<Room> { it.id in selectedRoomIds }.thenByDescending { it.areaSqM },
                 )
                 orderedRooms.forEach { room ->
                     val selected = room.id in selectedRoomIds
+                    val roomIndex = map.rooms.indexOfFirst { it.id == room.id }.let { if (it >= 0) it else room.id }
+                    val roomInk = inkPalette[roomIndex % inkPalette.size]
                     val center = t.toPx(room.labelPosition ?: polygonCentroid(room.polygon))
                     val nearRobot = kotlin.math.hypot((center.x - robotPx.x).toDouble(), (center.y - robotPx.y).toDouble()) < 34.dp.toPx()
                     val labelCenter = if (nearRobot) Offset(center.x, center.y - 18.dp.toPx()) else center
                     val maxTextWidth = (t.width * 0.42f).toInt().coerceAtLeast(1)
                     val nameStyle = TextStyle(
-                        color = if (selected) scheme.primary else scheme.onSurface,
+                        color = roomInk,
                         fontSize = if (compact) 10.sp else 11.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     )
@@ -572,7 +592,7 @@ fun DreamineMapCanvas(
                         constraints = Constraints(maxWidth = maxTextWidth),
                     )
                     val areaStyle = TextStyle(
-                        color = if (selected) scheme.primary.copy(alpha = 0.9f) else scheme.onSurfaceVariant,
+                        color = roomInk.copy(alpha = 0.82f),
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -630,7 +650,7 @@ fun DreamineMapCanvas(
                     if (selected) {
                         val lineW = minOf(contentW, 28.dp.toPx())
                         drawRoundRect(
-                            color = scheme.primary,
+                            color = roomInk,
                             topLeft = Offset(left + (blockW - lineW) / 2f, top + blockH - 1.dp.toPx()),
                             size = Size(lineW, 2.dp.toPx()),
                             cornerRadius = CornerRadius(1.dp.toPx()),

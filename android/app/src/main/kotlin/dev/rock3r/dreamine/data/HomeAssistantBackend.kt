@@ -15,6 +15,7 @@ import dev.rock3r.dreamine.model.DeviceInfo
 import dev.rock3r.dreamine.model.DockSettings
 import dev.rock3r.dreamine.model.FurnitureItem
 import dev.rock3r.dreamine.model.FurnitureKind
+import dev.rock3r.dreamine.model.MapGeometry
 import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.MopHumidity
@@ -40,6 +41,7 @@ import java.net.HttpURLConnection
 import java.util.zip.GZIPInputStream
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.roundToInt
 
 /**
  * Minimal Home Assistant REST backend. It talks to a Home Assistant vacuum
@@ -52,6 +54,8 @@ class HomeAssistantBackend : DreamineBackend {
     private var cachedRawMapStamp: String? = null
     private var cachedRawMap: ParsedRawMap? = null
     @Volatile private var lastStates: HaStates? = null
+    @Volatile private var lastGeometry: MapGeometry? = null
+    @Volatile private var lastDeletedCarpets: List<MapRect> = emptyList()
 
     override suspend fun testConnection(config: BackendConfig) {
         withContext(Dispatchers.IO) { request(config, "GET", "/api/") }
@@ -66,6 +70,8 @@ class HomeAssistantBackend : DreamineBackend {
         val cameraAttrs = states.attrs(config.cameraEntity)
         val rawMap = loadRawMap(config, states, config.cameraEntity)
         val map = buildMap(cameraAttrs, rawMap)
+        lastGeometry = map?.geometry
+        if (rawMap != null) lastDeletedCarpets = rawMap.deletedCarpets
         // Prefer our own vector map when raw geometry is available; only fetch the HA camera bitmap as a fallback.
         val image = if (rawMap == null) loadMapImage(config, states, config.cameraEntity) else null
 
@@ -400,15 +406,19 @@ class HomeAssistantBackend : DreamineBackend {
                 NoMopZone(i + 1, r, "No-mop area ${i + 1}")
             }
         } ?: emptyList()
-        val carpets = cameraAttrs?.optJSONArray("carpets")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val xs = listOf("x0", "x1", "x2", "x3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
-                val ys = listOf("y0", "y1", "y2", "y3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
-                if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
-                CarpetZone(i + 1, rect(xs.min(), ys.min(), xs.max(), ys.max()), "Carpet ${i + 1}")
-            }
-        } ?: emptyList()
+        val carpets = if (rawMap.carpets.isNotEmpty()) {
+            rawMap.carpets.mapIndexed { i, c -> CarpetZone(i + 1, c.rect, "Carpet ${i + 1}", c.haId, c.carpetType) }
+        } else {
+            cameraAttrs?.optJSONArray("carpets")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val xs = listOf("x0", "x1", "x2", "x3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
+                    val ys = listOf("y0", "y1", "y2", "y3").map { o.optDouble(it, Double.NaN).toFloat() }.filter { !it.isNaN() }
+                    if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
+                    CarpetZone(i + 1, rect(xs.min(), ys.min(), xs.max(), ys.max()), "Carpet ${i + 1}")
+                }
+            } ?: emptyList()
+        }
         val walls = cameraAttrs?.optJSONArray("virtual_walls")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -419,18 +429,50 @@ class HomeAssistantBackend : DreamineBackend {
                 )
             }
         } ?: emptyList()
-        val furniture = cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val type = o.optString("type", "Furniture")
+        val furnitureLabels = mutableMapOf<String, String>()
+        cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val x = o.optDouble("x", 0.0).roundToInt()
+                val y = o.optDouble("y", 0.0).roundToInt()
+                furnitureLabels["$x,$y"] = o.optString("type", "Furniture")
+            }
+        }
+        val furniture = if (rawMap.furnitures.isNotEmpty()) {
+            rawMap.furnitures.mapIndexed { i, f ->
+                val type = furnitureLabels["${f.xMm},${f.yMm}"] ?: "Furniture"
                 FurnitureItem(
                     id = i + 1,
-                    point = point(o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat()),
+                    point = point(f.xMm.toFloat(), f.yMm.toFloat()),
                     kind = furnitureKind(type),
                     label = type,
+                    rawFurnitureId = f.furnitureId,
+                    rawTypeCode = f.typeCode,
+                    widthMm = f.widthMm,
+                    heightMm = f.heightMm,
+                    angleDeg = f.angleDeg,
+                    scale = f.scale,
+                    roomId = f.segmentId,
+                    editType = f.editType,
+                    modified = 0,
+                    rawXMm = f.xMm,
+                    rawYMm = f.yMm,
                 )
             }
-        } ?: emptyList()
+        } else {
+            cameraAttrs?.optJSONArray("furnitures")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val type = o.optString("type", "Furniture")
+                    FurnitureItem(
+                        id = i + 1,
+                        point = point(o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat()),
+                        kind = furnitureKind(type),
+                        label = type,
+                    )
+                }
+            } ?: emptyList()
+        }
         val cameraVacuum = cameraAttrs?.optJSONObject("vacuum_position")
         val cameraCharger = cameraAttrs?.optJSONObject("charger_position")
         val robotPos = rawMap.robotPosition ?: cameraVacuum?.let {
@@ -815,6 +857,112 @@ class HomeAssistantBackend : DreamineBackend {
                     }
                     postService(config, "button", "press", JSONObject().put("entity_id", entity))
                 }
+                is BackendCommand.SetRestrictedZones -> {
+                    val g = lastGeometry ?: return@withContext Result.failure(
+                        BackendUnavailableException("Map geometry is not ready yet · wait for the live map to load"),
+                    )
+                    val walls = JSONArray()
+                    command.walls.forEach { walls.put(g.wallArray(it)) }
+                    val zones = JSONArray()
+                    command.noGoZones.forEach { zones.put(g.rectArray(it)) }
+                    val noMops = JSONArray()
+                    command.noMopZones.forEach { noMops.put(g.rectArray(it)) }
+                    postService(
+                        config, "dreame_vacuum", "vacuum_set_restricted_zone",
+                        JSONObject()
+                            .put("entity_id", vacuum)
+                            .put("walls", walls)
+                            .put("zones", zones)
+                            .put("no_mops", noMops),
+                    )
+                }
+                is BackendCommand.SetCarpets -> {
+                    val g = lastGeometry ?: return@withContext Result.failure(
+                        BackendUnavailableException("Map geometry is not ready yet · wait for the live map to load"),
+                    )
+                    val carpets = JSONArray()
+                    command.carpets.forEach { carpet ->
+                        val rect = g.rectArray(carpet.rect)
+                        // All carpet entries share the 7-field shape: x0,y0,x1,y1,id,ellipse,type.
+                        carpets.put(
+                            JSONArray()
+                                .put(rect.getInt(0)).put(rect.getInt(1))
+                                .put(rect.getInt(2)).put(rect.getInt(3))
+                                .put(carpet.haId ?: -1)
+                                .put(0)
+                                .put(carpet.carpetType),
+                        )
+                    }
+                    val deleted = JSONArray()
+                    lastDeletedCarpets.forEach { deleted.put(g.rectArray(it)) }
+                    postService(
+                        config, "dreame_vacuum", "vacuum_set_carpet_area",
+                        JSONObject()
+                            .put("entity_id", vacuum)
+                            .put("carpets", carpets)
+                            .put("deleted_carpets", deleted),
+                    )
+                }
+                is BackendCommand.SetFurnitures -> {
+                    val g = lastGeometry ?: return@withContext Result.failure(
+                        BackendUnavailableException("Map geometry is not ready yet · wait for the live map to load"),
+                    )
+                    val furnitures = JSONArray()
+                    command.furnitures.forEach { item ->
+                        val defaults = furnitureDefaults(item.kind)
+                        val x = item.rawXMm ?: g.worldX(item.point.x).roundToInt()
+                        val y = item.rawYMm ?: g.worldY(item.point.y).roundToInt()
+                        val isNew = item.rawFurnitureId == null
+                        furnitures.put(
+                            JSONArray()
+                                .put(item.rawFurnitureId ?: -1)
+                                .put(item.rawTypeCode ?: furnitureTypeCode(item.kind))
+                                .put(item.roomId.takeIf { it > 0 } ?: (g.segmentAt(item.point.x, item.point.y) ?: 0))
+                                .put(item.widthMm.takeIf { it > 0 } ?: defaults.first)
+                                .put(item.heightMm.takeIf { it > 0 } ?: defaults.second)
+                                .put(x)
+                                .put(y)
+                                .put(item.angleDeg.roundToInt())
+                                .put(item.scale.takeIf { it > 0f } ?: 1f)
+                                .put(if (isNew) 1 else item.editType)
+                                .put(if (isNew) 1 else item.modified),
+                        )
+                    }
+                    postService(
+                        config, "dreame_vacuum", "vacuum_set_furniture",
+                        JSONObject().put("entity_id", vacuum).put("furnitures", furnitures),
+                    )
+                }
+                is BackendCommand.RenameRoom -> postService(
+                    config, "dreame_vacuum", "vacuum_rename_segment",
+                    JSONObject()
+                        .put("entity_id", vacuum)
+                        .put("segment_id", command.roomId)
+                        .put("segment_name", command.name),
+                )
+                is BackendCommand.RenameMap -> postService(
+                    config, "dreame_vacuum", "vacuum_rename_map",
+                    JSONObject()
+                        .put("entity_id", vacuum)
+                        .put("map_id", command.mapId)
+                        .put("map_name", command.name),
+                )
+                is BackendCommand.DeleteMap -> postService(
+                    config, "dreame_vacuum", "vacuum_delete_map",
+                    JSONObject().put("entity_id", vacuum).put("map_id", command.mapId),
+                )
+                is BackendCommand.BackupMap -> postService(
+                    config, "dreame_vacuum", "vacuum_backup_map",
+                    JSONObject().put("entity_id", vacuum).put("map_id", command.mapId),
+                )
+                is BackendCommand.SetRoomOrder -> {
+                    val sequence = JSONArray()
+                    command.roomIds.forEach { sequence.put(it) }
+                    postService(
+                        config, "dreame_vacuum", "vacuum_set_cleaning_sequence",
+                        JSONObject().put("entity_id", vacuum).put("cleaning_sequence", sequence),
+                    )
+                }
             }
             Result.success(null)
         } catch (e: BackendAuthException) {
@@ -824,6 +972,52 @@ class HomeAssistantBackend : DreamineBackend {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun MapGeometry.worldX(xNorm: Float): Float =
+        gridOriginX + xNorm * gridWidth * gridSizeMm
+
+    private fun MapGeometry.worldY(yNorm: Float): Float =
+        gridOriginY + (1f - yNorm) * gridHeight * gridSizeMm
+
+    private fun MapGeometry.rectArray(rect: MapRect): JSONArray {
+        val xA = worldX(rect.left)
+        val xB = worldX(rect.right)
+        val yA = worldY(rect.top)
+        val yB = worldY(rect.bottom)
+        return JSONArray()
+            .put(minOf(xA, xB).roundToInt())
+            .put(minOf(yA, yB).roundToInt())
+            .put(maxOf(xA, xB).roundToInt())
+            .put(maxOf(yA, yB).roundToInt())
+    }
+
+    private fun MapGeometry.wallArray(wall: WallSegment): JSONArray = JSONArray()
+        .put(worldX(wall.start.x).roundToInt())
+        .put(worldY(wall.start.y).roundToInt())
+        .put(worldX(wall.end.x).roundToInt())
+        .put(worldY(wall.end.y).roundToInt())
+
+    private fun furnitureTypeCode(kind: FurnitureKind): Int = when (kind) {
+        FurnitureKind.Sofa -> 4
+        FurnitureKind.Table -> 6
+        FurnitureKind.Bed -> 2
+        FurnitureKind.Desk -> 26
+        FurnitureKind.Chair -> 3
+        FurnitureKind.Plant -> 22
+        FurnitureKind.Cabinet -> 21
+        FurnitureKind.Tv -> 18
+    }
+
+    private fun furnitureDefaults(kind: FurnitureKind): Pair<Int, Int> = when (kind) {
+        FurnitureKind.Sofa -> 1600 to 800
+        FurnitureKind.Table -> 1000 to 1000
+        FurnitureKind.Bed -> 2000 to 1800
+        FurnitureKind.Desk -> 1400 to 700
+        FurnitureKind.Chair -> 600 to 600
+        FurnitureKind.Plant -> 500 to 500
+        FurnitureKind.Cabinet -> 1000 to 450
+        FurnitureKind.Tv -> 1600 to 400
     }
 
     private fun suffix(entityId: String): String = entityId.substringAfter('.', entityId)

@@ -6,8 +6,11 @@ import dev.rock3r.dreamine.model.BackendConfig
 import dev.rock3r.dreamine.model.BackendMode
 import dev.rock3r.dreamine.model.CleanOrder
 import dev.rock3r.dreamine.model.CleanScope
+import dev.rock3r.dreamine.model.CarpetZone
 import dev.rock3r.dreamine.model.CleanType
 import dev.rock3r.dreamine.model.CleaningHistoryEntry
+import dev.rock3r.dreamine.model.FurnitureItem
+import dev.rock3r.dreamine.model.WallSegment
 import dev.rock3r.dreamine.model.Consumable
 import dev.rock3r.dreamine.model.ConsumableKind
 import dev.rock3r.dreamine.model.DeviceInfo
@@ -89,6 +92,20 @@ sealed interface BackendCommand {
     data class SetNumber(val key: String, val value: Float) : BackendCommand
     data class ResetConsumable(val kind: ConsumableKind, val id: Int) : BackendCommand
     data class StationAction(val command: StationCommand) : BackendCommand
+
+    // Map edits are sent as complete replacement lists, matching the dreame_vacuum HA services.
+    data class SetRestrictedZones(
+        val noGoZones: List<MapRect>,
+        val noMopZones: List<MapRect>,
+        val walls: List<WallSegment>,
+    ) : BackendCommand
+    data class SetCarpets(val carpets: List<CarpetZone>) : BackendCommand
+    data class SetFurnitures(val furnitures: List<FurnitureItem>) : BackendCommand
+    data class RenameRoom(val roomId: Int, val name: String) : BackendCommand
+    data class RenameMap(val mapId: Int, val name: String) : BackendCommand
+    data class DeleteMap(val mapId: Int) : BackendCommand
+    data class BackupMap(val mapId: Int) : BackendCommand
+    data class SetRoomOrder(val roomIds: List<Int>) : BackendCommand
 }
 
 interface ConnectionStore {
