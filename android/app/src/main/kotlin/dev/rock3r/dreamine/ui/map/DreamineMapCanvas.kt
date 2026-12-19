@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -93,18 +94,15 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val LightFloorPalette = listOf(
-    Color(0xFFBFD9FF), Color(0xFFFFE0A3), Color(0xFFD9C9FF), Color(0xFFB9E8D2),
-    Color(0xFFFFCDB8), Color(0xFFB9E4EE), Color(0xFFF3DCB3), Color(0xFFE4C7EE), Color(0xFFCFE6B8),
+    Color(0xFFDCE8E6), Color(0xFFE8E3F2), Color(0xFFF0E6D6), Color(0xFFD9E6F2),
+    Color(0xFFE7EDE0), Color(0xFFF1E1DE), Color(0xFFE2ECEB), Color(0xFFEAE6EF), Color(0xFFE6E9DD),
 )
 private val DarkFloorPalette = listOf(
-    Color(0xFF21435E), Color(0xFF5A4721), Color(0xFF41335E), Color(0xFF224C3A),
-    Color(0xFF5A362A), Color(0xFF1F4950), Color(0xFF544523), Color(0xFF4B2F54), Color(0xFF364A28),
+    Color(0xFF243B3C), Color(0xFF353044), Color(0xFF3F3728), Color(0xFF26374A),
+    Color(0xFF2E3B2A), Color(0xFF43302E), Color(0xFF283F3E), Color(0xFF383243), Color(0xFF343A2C),
 )
 
-private data class GeometryPaths(
-    val floors: Map<Int, Path>,
-    val walls: Path?,
-)
+private data class GeometryPaths(val floors: Map<Int, Path>)
 
 private fun buildRunPath(runs: List<dev.rock3r.dreamine.model.MapRun>, width: Int, height: Int): Path {
     val path = Path()
@@ -121,7 +119,6 @@ private fun buildRunPath(runs: List<dev.rock3r.dreamine.model.MapRun>, width: In
 
 private fun buildGeometryPaths(geometry: MapGeometry): GeometryPaths = GeometryPaths(
     floors = geometry.floorRuns.mapValues { (_, runs) -> buildRunPath(runs, geometry.gridWidth, geometry.gridHeight) },
-    walls = geometry.wallRuns.takeIf { it.isNotEmpty() }?.let { buildRunPath(it, geometry.gridWidth, geometry.gridHeight) },
 )
 
 private fun DrawScope.drawGeometryPath(path: Path, t: MapTransform, color: Color) {
@@ -237,7 +234,7 @@ fun DreamineMapCanvas(
     val usingRaster = mapImage != null && geometry == null
     val hasGeometry = geometry != null
     val floorPalette = if (scheme.surface.luminance() < 0.5f) DarkFloorPalette else LightFloorPalette
-    val wallColor = if (scheme.surface.luminance() < 0.5f) Color(0xFFACC6C1) else Color(0xFF355451)
+    val wallColor = if (scheme.surface.luminance() < 0.5f) Color(0xFFA8C1BD).copy(alpha = 0.82f) else Color(0xFF536865).copy(alpha = 0.82f)
 
     Box(
         modifier = modifier
@@ -346,20 +343,13 @@ fun DreamineMapCanvas(
                 if (hasGeometry || mapImage != null) scheme.surfaceContainerLowest else scheme.surfaceContainerLow,
             )
             if (hasGeometry) {
-                drawRoundRect(
-                    color = scheme.surfaceContainerHighest.copy(alpha = 0.42f),
-                    topLeft = Offset(t.originX - 4.dp.toPx(), t.originY - 4.dp.toPx()),
-                    size = Size(t.width + 8.dp.toPx(), t.height + 8.dp.toPx()),
-                    cornerRadius = CornerRadius(18.dp.toPx()),
-                )
                 geometryPaths?.floors?.forEach { (id, path) ->
                     val roomIndex = map.rooms.indexOfFirst { it.id == id }.let { if (it >= 0) it else id }
                     drawGeometryPath(path, t, floorPalette[roomIndex % floorPalette.size])
                 }
                 selectedRoomIds.forEach { id ->
-                    geometryPaths?.floors?.get(id)?.let { drawGeometryPath(it, t, scheme.primary.copy(alpha = 0.24f)) }
+                    geometryPaths?.floors?.get(id)?.let { drawGeometryPath(it, t, scheme.primary.copy(alpha = 0.20f)) }
                 }
-                geometryPaths?.walls?.let { drawGeometryPath(it, t, wallColor.copy(alpha = 0.92f)) }
                 geometry.walls.forEach { wall ->
                     val a = t.toPx(wall.start)
                     val b = t.toPx(wall.end)
@@ -367,7 +357,7 @@ fun DreamineMapCanvas(
                         color = wallColor,
                         start = a,
                         end = b,
-                        strokeWidth = (if (compact) 1.4.dp else 2.2.dp).toPx(),
+                        strokeWidth = (if (compact) 1.1.dp else 1.6.dp).toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
@@ -439,8 +429,8 @@ fun DreamineMapCanvas(
                 }
             }
 
-            // Carpets
-            if (!usingRaster) map.carpets.forEach { carpet ->
+            // Carpets are shown only while drawing rugs so the vector plan stays calm.
+            if (!usingRaster && (!hasGeometry || editTool == MapEditTool.Carpet)) map.carpets.forEach { carpet ->
                 val a = t.toPx(MapPoint(carpet.rect.left, carpet.rect.top))
                 val b = t.toPx(MapPoint(carpet.rect.right, carpet.rect.bottom))
                 val rectSize = Size(b.x - a.x, b.y - a.y)
@@ -536,14 +526,23 @@ fun DreamineMapCanvas(
                 }
             }
 
-            // Room labels are drawn last over polygon fills and rug overlays with an opaque pill backdrop.
+            // Room labels are drawn as haloed type (no boxes) so the floor plan stays calm and readable.
             if (!usingRaster) {
                 val robotPx = t.toPx(map.robotPosition)
                 val placedLabels = mutableListOf<Rect>()
-                val labelGap = 3.dp.toPx()
+                val labelGap = 4.dp.toPx()
                 fun collides(l: Float, top: Float, w: Float, h: Float): Boolean = placedLabels.any { o ->
                     l < o.right + labelGap && l + w > o.left - labelGap && top < o.bottom + labelGap && top + h > o.top - labelGap
                 }
+                fun DrawScope.drawHaloedText(layout: TextLayoutResult, halo: TextLayoutResult, x: Float, y: Float) {
+                    val r = 1.15.dp.toPx()
+                    drawText(halo, topLeft = Offset(x - r, y))
+                    drawText(halo, topLeft = Offset(x + r, y))
+                    drawText(halo, topLeft = Offset(x, y - r))
+                    drawText(halo, topLeft = Offset(x, y + r))
+                    drawText(layout, topLeft = Offset(x, y))
+                }
+                val haloColor = scheme.surfaceContainerLowest.copy(alpha = 0.93f)
                 val orderedRooms = map.rooms.sortedWith(
                     compareByDescending<Room> { it.id in selectedRoomIds }.thenByDescending { it.areaSqM },
                 )
@@ -553,33 +552,53 @@ fun DreamineMapCanvas(
                     val nearRobot = kotlin.math.hypot((center.x - robotPx.x).toDouble(), (center.y - robotPx.y).toDouble()) < 34.dp.toPx()
                     val labelCenter = if (nearRobot) Offset(center.x, center.y - 18.dp.toPx()) else center
                     val maxTextWidth = (t.width * 0.42f).toInt().coerceAtLeast(1)
+                    val nameStyle = TextStyle(
+                        color = if (selected) scheme.primary else scheme.onSurface,
+                        fontSize = if (compact) 10.sp else 11.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    )
                     val nameLayout = textMeasurer.measure(
                         AnnotatedString(room.name),
-                        style = TextStyle(
-                            color = scheme.onSurface,
-                            fontSize = if (compact) 10.sp else 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                        ),
+                        style = nameStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         constraints = Constraints(maxWidth = maxTextWidth),
                     )
+                    val nameHalo = textMeasurer.measure(
+                        AnnotatedString(room.name),
+                        style = nameStyle.copy(color = haloColor),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        constraints = Constraints(maxWidth = maxTextWidth),
+                    )
+                    val areaStyle = TextStyle(
+                        color = if (selected) scheme.primary.copy(alpha = 0.9f) else scheme.onSurfaceVariant,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                     val areaLayout = if (!compact) textMeasurer.measure(
                         AnnotatedString("%.1f m²".format(room.areaSqM)),
-                        style = TextStyle(color = scheme.onSurfaceVariant, fontSize = 9.sp),
+                        style = areaStyle,
                         maxLines = 1,
                         constraints = Constraints(maxWidth = maxTextWidth),
                     ) else null
-                    val pillW = maxOf(nameLayout.size.width, areaLayout?.size?.width ?: 0).toFloat() + 12.dp.toPx()
-                    val pillH = nameLayout.size.height.toFloat() + (areaLayout?.size?.height ?: 0) + 8.dp.toPx()
+                    val areaHalo = if (areaLayout != null && !compact) textMeasurer.measure(
+                        AnnotatedString("%.1f m²".format(room.areaSqM)),
+                        style = areaStyle.copy(color = haloColor),
+                        maxLines = 1,
+                        constraints = Constraints(maxWidth = maxTextWidth),
+                    ) else null
+                    val contentW = maxOf(nameLayout.size.width, areaLayout?.size?.width ?: 0).toFloat()
+                    val blockW = contentW + 14.dp.toPx()
+                    val blockH = nameLayout.size.height.toFloat() + (areaLayout?.size?.height ?: 0) + 6.dp.toPx()
                     val minLeft = t.originX + 2.dp.toPx()
-                    val maxLeft = (t.originX + t.width - pillW - 2.dp.toPx()).coerceAtLeast(minLeft)
+                    val maxLeft = (t.originX + t.width - blockW - 2.dp.toPx()).coerceAtLeast(minLeft)
                     val minTop = t.originY + 2.dp.toPx()
-                    val maxTop = (t.originY + t.height - pillH - 2.dp.toPx()).coerceAtLeast(minTop)
-                    val baseLeft = (labelCenter.x - pillW / 2f).coerceIn(minLeft, maxLeft)
-                    val baseTop = (labelCenter.y - pillH / 2f).coerceIn(minTop, maxTop)
-                    val stepY = pillH + 4.dp.toPx()
-                    val stepX = 22.dp.toPx()
+                    val maxTop = (t.originY + t.height - blockH - 2.dp.toPx()).coerceAtLeast(minTop)
+                    val baseLeft = (labelCenter.x - blockW / 2f).coerceIn(minLeft, maxLeft)
+                    val baseTop = (labelCenter.y - blockH / 2f).coerceIn(minTop, maxTop)
+                    val stepY = blockH + 4.dp.toPx()
+                    val stepX = 18.dp.toPx()
                     val offsets = listOf(
                         0f to 0f,
                         0f to stepY, 0f to -stepY,
@@ -592,33 +611,30 @@ fun DreamineMapCanvas(
                     for ((dx, dy) in offsets) {
                         val l = (baseLeft + dx).coerceIn(minLeft, maxLeft)
                         val top = (baseTop + dy).coerceIn(minTop, maxTop)
-                        if (!collides(l, top, pillW, pillH)) {
+                        if (!collides(l, top, blockW, blockH)) {
                             chosen = l to top
                             break
                         }
                     }
-                    if (chosen == null && compact) return@forEach
-                    val pillLeft = chosen?.first ?: baseLeft
-                    val pillTop = chosen?.second ?: baseTop
-                    placedLabels += Rect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH)
-                    drawRoundRect(
-                        color = scheme.surfaceContainer.copy(alpha = 0.92f),
-                        topLeft = Offset(pillLeft, pillTop),
-                        size = Size(pillW, pillH),
-                        cornerRadius = CornerRadius(6.dp.toPx()),
-                    )
+                    if (chosen == null) return@forEach
+                    val left = chosen.first
+                    val top = chosen.second
+                    placedLabels += Rect(left, top, left + blockW, top + blockH)
+                    val nameX = left + (blockW - nameLayout.size.width) / 2f
+                    val nameY = top + 2.dp.toPx()
+                    drawHaloedText(nameLayout, nameHalo, nameX, nameY)
+                    if (areaLayout != null && areaHalo != null) {
+                        val areaX = left + (blockW - areaLayout.size.width) / 2f
+                        drawHaloedText(areaLayout, areaHalo, areaX, nameY + nameLayout.size.height - 1.dp.toPx())
+                    }
                     if (selected) {
+                        val lineW = minOf(contentW, 28.dp.toPx())
                         drawRoundRect(
                             color = scheme.primary,
-                            topLeft = Offset(pillLeft, pillTop),
-                            size = Size(pillW, pillH),
-                            cornerRadius = CornerRadius(6.dp.toPx()),
-                            style = Stroke(1.4.dp.toPx()),
+                            topLeft = Offset(left + (blockW - lineW) / 2f, top + blockH - 1.dp.toPx()),
+                            size = Size(lineW, 2.dp.toPx()),
+                            cornerRadius = CornerRadius(1.dp.toPx()),
                         )
-                    }
-                    drawText(nameLayout, topLeft = Offset(pillLeft + (pillW - nameLayout.size.width) / 2f, pillTop + 4.dp.toPx()))
-                    if (areaLayout != null) {
-                        drawText(areaLayout, topLeft = Offset(pillLeft + (pillW - areaLayout.size.width) / 2f, pillTop + 4.dp.toPx() + nameLayout.size.height))
                     }
                 }
             }
