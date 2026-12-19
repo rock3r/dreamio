@@ -1,0 +1,175 @@
+[
+  {
+    "entity_id": "vacuum.test_robot",
+    "state": "docked",
+    "last_updated": "2025-01-10T10:00:00.000000+00:00",
+    "attributes": {
+      "friendly_name": "Test Robot  Test Robot",
+      "battery": 100,
+      "charging": false,
+      "cleaning_paused": false,
+      "error": "No error",
+      "cleaning_progress": 0,
+      "cleaned_area": 15,
+      "cleaning_time": 20,
+      "scheduled_clean": false,
+      "capabilities": [
+        "map",
+        "mop_wash_level",
+        "self_clean_area",
+        "water_tank_draining"
+      ],
+      "cleaning_route_list": ["Quick", "Standard"],
+      "carpet_cleaning_list": ["Avoidance", "Adaptation", "Remove mop", "Vacuum and mop", "Ignore"],
+      "maps": [
+        {
+          "id": 7,
+          "name": "Test Map",
+          "index": 1
+        }
+      ]
+    }
+  },
+  {
+    "entity_id": "camera.test_robot_map",
+    "state": "idle",
+    "last_updated": "2025-01-10T10:00:00.000000+00:00",
+    "attributes": {
+      "friendly_name": "Test Robot Map",
+      "entity_picture": "/api/camera_proxy/camera.test_robot_map",
+      "updated_at": "2025-01-08T12:00:00.000000",
+      "map_id": 1,
+      "saved_map_id": 7,
+      "frame_id": 1,
+      "vacuum_position": {"x": 1000, "y": 1000, "a": 90},
+      "charger_position": {"x": 500, "y": 500},
+      "cleaning_history_picture": {
+        "1: 01-01 08:00 - Legacy ignored (Completed)": "/api/camera_proxy/legacy"
+      },
+      "rooms": {
+        "1": {"room_id": 1, "name": "Cucina", "type": 4, "icon": "mdi:chef-hat", "floor_material": "Tile", "order": 1, "x0": 0, "y0": 0, "x1": 2000, "y1": 2000},
+        "2": {"room_id": 2, "name": "Living Room", "type": 1, "icon": "mdi:sofa-outline", "floor_material": "Wood", "order": 2, "x0": 2000, "y0": 0, "x1": 4000, "y1": 2000},
+        "3": {"room_id": 3, "name": "Camera", "type": 3, "icon": "", "floor_material": "Wood", "order": 3, "x0": 4000, "y0": 0, "x1": 6000, "y1": 2000},
+        "4": {"room_id": 4, "name": "Bagno", "type": 6, "icon": "mdi:toilet", "floor_material": "Tile", "order": 4, "x0": 0, "y0": 2000, "x1": 2000, "y1": 4000},
+        "5": {"room_id": 5, "name": "Cabina armadio", "type": 0, "icon": "mdi:home-outline", "floor_material": "Wood", "order": 5, "x0": 2000, "y0": 2000, "x1": 4000, "y1": 4000},
+        "6": {"room_id": 6, "name": "Balcone", "type": 7, "icon": "mdi:flower-outline", "floor_material": "Tile", "order": 6, "x0": 4000, "y0": 2000, "x1": 6000, "y1": 4000}
+      },
+      "furnitures": [
+        {"x": 1000, "y": 1000, "type": "Tavolo"},
+        {"x": 3000, "y": 1000, "type": "Divano"},
+        {"x": 4500, "y": 800, "type": "Comodino"},
+        {"x": 5000, "y": 1000, "type": "Letto matrimoniale"}
+      ],
+      "carpets": [
+        {"x0": 2500, "y0": 500, "x1": 3500, "y1": 500, "x2": 3500, "y2": 1500, "x3": 2500, "y3": 1500}
+      ],
+      "no_go_areas": [
+        {"x0": 100, "y0": 100, "x1": 400, "y1": 400}
+      ],
+      "no_mopping_areas": [
+        {"x0": 4200, "y0": 200, "x1": 5800, "y1": 1800}
+      ],
+      "virtual_walls": [
+        {"x0": 2000, "y0": 0, "x1": 2000, "y1": 2000}
+      ]
+    }
+  },
+  {
+    "entity_id": "sensor.test_robot_cleaning_history",
+    "state": "2025-01-10T09:00:00+00:00",
+    "attributes": {
+      "friendly_name": "Test Robot Cleaning History",
+      "icon": "mdi:clipboard-text-clock",
+      "01-08 17:15": {
+        "timestamp": 1736352900,
+        "cleaning_time": "30 min",
+        "cleaned_area": "18 m²",
+        "status": "Cruising",
+        "completed": true,
+        "mop_pad": "Installed"
+      },
+      "01-10 10:00": {
+        "timestamp": 1736499600,
+        "cleaning_time": "15 min",
+        "cleaned_area": "12 m²",
+        "status": "Room cleaning",
+        "completed": false,
+        "interrupt_reason": "Abnormal docking",
+        "mop_pad": "Installed"
+      },
+      "01-09 08:30": {
+        "timestamp": 1736407800,
+        "cleaning_time": "20 min",
+        "cleaned_area": "10,5 m²",
+        "status": "Room cleaning",
+        "completed": true,
+        "mop_pad": "Installed"
+      }
+    }
+  },
+  {"entity_id": "sensor.test_robot_battery_level", "state": "100", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_charging_status", "state": "charging_completed", "attributes": {}},
+  {"entity_id": "binary_sensor.test_robot_charging_state", "state": "off", "attributes": {}},
+  {"entity_id": "binary_sensor.test_robot_problem", "state": "off", "attributes": {}},
+  {"entity_id": "sensor.test_robot_error", "state": "no_error", "attributes": {"description": "No error", "faults": []}},
+  {"entity_id": "sensor.test_robot_firmware_version", "state": "1234", "attributes": {}},
+  {"entity_id": "sensor.test_robot_cleaning_progress", "state": "unavailable", "attributes": {}},
+  {"entity_id": "sensor.test_robot_cleaned_area", "state": "15", "attributes": {"unit_of_measurement": "m²"}},
+  {"entity_id": "sensor.test_robot_cleaning_time", "state": "20", "attributes": {"unit_of_measurement": "min"}},
+  {"entity_id": "sensor.test_robot_total_cleaned_area", "state": "345", "attributes": {"unit_of_measurement": "m²"}},
+  {"entity_id": "sensor.test_robot_current_room", "state": "Living Room", "attributes": {}},
+  {"entity_id": "sensor.test_robot_auto_empty_status", "state": "idle", "attributes": {}},
+  {"entity_id": "sensor.test_robot_self_wash_base_status", "state": "idle", "attributes": {}},
+  {"entity_id": "sensor.test_robot_station_drainage_status", "state": "idle", "attributes": {}},
+  {"entity_id": "sensor.test_robot_drainage_status", "state": "idle", "attributes": {}},
+  {"entity_id": "sensor.test_robot_main_brush_left", "state": "80", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_main_brush_time_left", "state": "240", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "sensor.test_robot_side_brush_left", "state": "65", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_side_brush_time_left", "state": "120", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "sensor.test_robot_filter_left", "state": "90", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_filter_time_left", "state": "180", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "sensor.test_robot_sensor_dirty_left", "state": "50", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_sensor_dirty_time_left", "state": "12", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "sensor.test_robot_mop_pad_left", "state": "40", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_mop_pad_time_left", "state": "20", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "sensor.test_robot_silver_ion_left", "state": "70", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_silver_ion_time_left", "state": "200", "attributes": {"unit_of_measurement": "d"}},
+  {"entity_id": "sensor.test_robot_detergent_left", "state": "35", "attributes": {"unit_of_measurement": "%"}},
+  {"entity_id": "sensor.test_robot_detergent_time_left", "state": "15", "attributes": {"unit_of_measurement": "h"}},
+  {"entity_id": "select.test_robot_suction_level", "state": "strong", "attributes": {"options": ["quiet", "standard", "strong", "turbo"]}},
+  {"entity_id": "select.test_robot_cleaning_mode", "state": "sweeping_and_mopping", "attributes": {"options": ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"]}},
+  {"entity_id": "select.test_robot_mop_pad_humidity", "state": "moist", "attributes": {"options": ["slightly_dry", "moist", "wet"]}},
+  {"entity_id": "select.test_robot_cleaning_route", "state": "standard", "attributes": {"options": ["quick", "standard"]}},
+  {"entity_id": "select.test_robot_carpet_cleaning", "state": "vacuum_and_mop", "attributes": {"options": ["avoidance", "adaptation", "remove_mop", "vacuum_and_mop", "ignore"]}},
+  {"entity_id": "select.test_robot_cleangenius", "state": "routine_cleaning", "attributes": {"options": ["off", "routine_cleaning", "deep_cleaning"]}},
+  {"entity_id": "select.test_robot_auto_empty_mode", "state": "standard", "attributes": {"options": ["off", "standard", "high_frequency", "low_frequency"]}},
+  {"entity_id": "select.test_robot_drying_time", "state": "3h", "attributes": {"options": ["2h", "3h", "4h"]}},
+  {"entity_id": "select.test_robot_mop_wash_level", "state": "daily", "attributes": {"options": ["deep", "daily", "water_saving"]}},
+  {"entity_id": "switch.test_robot_carpet_boost", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_obstacle_avoidance", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_floor_direction_cleaning", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_dnd", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_child_lock", "state": "off", "attributes": {}},
+  {"entity_id": "switch.test_robot_voice_assistant", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_resume_cleaning", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_self_clean", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_auto_drying", "state": "on", "attributes": {}},
+  {"entity_id": "switch.test_robot_auto_water_refilling", "state": "off", "attributes": {}},
+  {"entity_id": "number.test_robot_volume", "state": "70", "attributes": {"min": 0, "max": 100, "step": 1}},
+  {"entity_id": "number.test_robot_wetness_level", "state": "7", "attributes": {"min": 1, "max": 15, "step": 1}},
+  {"entity_id": "number.test_robot_self_clean_area", "state": "25", "attributes": {"min": 10, "max": 35, "step": 1, "unit_of_measurement": "m²"}},
+  {"entity_id": "time.test_robot_dnd_start", "state": "23:00:00", "attributes": {}},
+  {"entity_id": "time.test_robot_dnd_end", "state": "07:00:00", "attributes": {}},
+  {"entity_id": "button.test_robot_self_clean", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_start_auto_empty", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_manual_drying", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_base_station_cleaning", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_water_tank_draining", "state": "unavailable", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_main_brush", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_side_brush", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_filter", "state": "unavailable", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_sensor", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_mop_pad", "state": "unknown", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_silver_ion", "state": "unavailable", "attributes": {}},
+  {"entity_id": "button.test_robot_reset_detergent", "state": "unknown", "attributes": {}}
+]

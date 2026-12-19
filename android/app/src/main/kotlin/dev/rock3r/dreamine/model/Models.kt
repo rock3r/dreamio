@@ -25,6 +25,7 @@ enum class RoomKind(val label: String) {
     Balcony("Balcony"),
     Loft("Loft"),
     Studio("Studio"),
+    Other("Room"),
 }
 
 @Immutable
@@ -190,6 +191,8 @@ data class DockSettings(
     val dirtyWaterTank: String = "Installed",
     val dustBag: String = "Installed",
     val detergent: String = "Installed",
+    val mopWashLevel: String? = null,
+    val selfCleanAreaSqm: Int? = null,
 )
 
 @Immutable
@@ -367,6 +370,7 @@ data class DreamineUiState(
     val cleanSpot: MapPoint? = null,
     val canUndoMapEdit: Boolean = false,
     val demoMode: Boolean = true,
+    val capabilities: RobotCapabilities = RobotCapabilities.Demo,
     val connection: ConnectionState = ConnectionState.Demo,
     val backendConfig: BackendConfig = BackendConfig(),
     val mapImage: ImageBitmap? = null,

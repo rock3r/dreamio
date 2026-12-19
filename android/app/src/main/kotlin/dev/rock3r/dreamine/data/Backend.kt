@@ -16,6 +16,7 @@ import dev.rock3r.dreamine.model.MapPoint
 import dev.rock3r.dreamine.model.MapRect
 import dev.rock3r.dreamine.model.MopHumidity
 import dev.rock3r.dreamine.model.OtaState
+import dev.rock3r.dreamine.model.RobotCapabilities
 import dev.rock3r.dreamine.model.RobotStatus
 import dev.rock3r.dreamine.model.SavedMap
 import dev.rock3r.dreamine.model.ScheduleItem
@@ -51,6 +52,7 @@ data class BackendSnapshot(
     val deviceInfo: DeviceInfo? = null,
     val map: SavedMap? = null,
     val mapImage: ImageBitmap? = null,
+    val capabilities: RobotCapabilities? = null,
 )
 
 interface DreamineBackend {
@@ -78,7 +80,6 @@ sealed interface BackendCommand {
     data class SetCleanType(val type: CleanType) : BackendCommand
     data class SetSuction(val level: SuctionLevel) : BackendCommand
     data class SetHumidity(val level: MopHumidity) : BackendCommand
-    data class SetPasses(val passes: Int) : BackendCommand
     data class SetCleanGenius(val enabled: Boolean) : BackendCommand
     data class SetEdgeCoverage(val enabled: Boolean) : BackendCommand
     data class SetCarpetBoost(val enabled: Boolean) : BackendCommand
