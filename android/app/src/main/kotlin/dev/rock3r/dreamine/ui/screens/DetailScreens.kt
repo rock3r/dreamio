@@ -1064,8 +1064,8 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val connection = state.connection
     DetailScaffold(
-        if (state.demoMode) "Connect to Home Assistant" else "Robot & connection",
-        if (state.demoMode) "Control your robot through your Home Assistant setup" else "Home Assistant setup and robot details",
+        if (state.demoMode) "Connect your robot" else "Robot & connection",
+        if (state.demoMode) "Use Home Assistant to control it without changing its cloud setup" else "Home Assistant setup and robot details",
         onBack,
         showBack,
     ) {
@@ -1110,8 +1110,10 @@ fun DeviceInfoScreen(state: DreamineUiState, viewModel: DreamineViewModel, onBac
                 )
                 Spacer(Modifier.height(10.dp))
             }
-            InfoBanner("Connect to Home Assistant to control the robot without changing its cloud setup.", tone = BannerTone.Info)
-            Spacer(Modifier.height(12.dp))
+            if (!state.demoMode) {
+                InfoBanner("Connects this app to your Home Assistant instance.", tone = BannerTone.Info)
+                Spacer(Modifier.height(12.dp))
+            }
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
